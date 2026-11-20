@@ -1,18 +1,47 @@
+# Gradle
+.gradle/
+**/build/
+gradle-app.setting
+
+# Android Studio / IntelliJ
+.idea/
 *.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-app/google-services.json
+.navigation/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local configuration and secrets
 local.properties
 .env
+.env.*
+app/google-services.json
+google-services.json
+
+# Firebase and service credentials
+.firebase/
+firebase-debug.log
+firebase-debug.*.log
+google_application_credentials.json
+service-account*.json
+
+# Android signing keys
+*.jks
+*.keystore
+
+# Build and generated outputs
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Kotlin / Java
+*.class
+*.log
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
 __pycache__/
