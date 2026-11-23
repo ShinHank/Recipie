@@ -649,12 +649,11 @@ private fun HomeScreen(
                                     Text(
                                         when {
                                             editMode -> "${item.name}  🗑"
-                                            item.on -> "✓ ${item.name}"
                                             else -> item.name
                                         },
                                         color = if (item.on || editMode) RpInk else RpOffText,
                                         fontSize = 14.sp,
-                                        fontWeight = if (item.on || editMode) FontWeight.ExtraBold else FontWeight.Medium
+                                        fontWeight = FontWeight.ExtraBold
                                     )
                                 }
                             }
