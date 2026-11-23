@@ -359,14 +359,20 @@ fun RecipeApp() {
 
     fun searchWeb() {
         if (input.isNotBlank()) addIngredients(input)
-        val query = pantry.filter { it.on }.joinToString("+") { it.name }
-        if (query.isNotEmpty()) {
-            val cuisinePart = if (cuisine == "Any") "" else "$cuisine+"
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse("https://duckduckgo.com/?q=${cuisinePart}recipes+with+$query"))
-            )
-        } else {
+        val names = pantry.filter { it.on }.map { it.name }
+        if (names.isEmpty()) {
             error = "Switch on ingredients before searching."
+            return
+        }
+        val cuisinePart = if (cuisine == "Any") "" else "$cuisine "
+        val query = Uri.encode("${cuisinePart}recipes with ${names.joinToString(" ")}")
+        try {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=$query"))
+                    .addCategory(Intent.CATEGORY_BROWSABLE)
+            )
+        } catch (e: Exception) {
+            error = "Couldn't open a browser."
         }
     }
 
@@ -1094,10 +1100,10 @@ private fun SavedScreen(
     val q = query.trim()
     val filtered = saved.filter { r ->
         (activeFilter == null || r.cuisine == activeFilter) &&
-            (q.isEmpty() ||
-                r.title.contains(q, ignoreCase = true) ||
-                r.cuisine.contains(q, ignoreCase = true) ||
-                r.ingredients.any { it.contains(q, ignoreCase = true) })
+                (q.isEmpty() ||
+                        r.title.contains(q, ignoreCase = true) ||
+                        r.cuisine.contains(q, ignoreCase = true) ||
+                        r.ingredients.any { it.contains(q, ignoreCase = true) })
     }
 
     Column(
