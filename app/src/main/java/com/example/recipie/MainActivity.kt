@@ -42,7 +42,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,18 +60,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.recipie.ui.theme.RecipieTheme
-import com.google.firebase.Firebase
-import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.GenerativeBackend
-import com.google.firebase.appcheck.appCheck
-import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
-import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
-import com.google.firebase.initialize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -93,13 +82,8 @@ val BASE_CUISINES = listOf(
     "Any", "Chinese", "Japanese", "Italian", "Korean", "Thai",
     "Indian", "Mexican", "French", "Mediterranean", "American"
 )
-const val RECIPES_PER_BATCH = 2
-
-/**
- * How many recipe prompts may be in flight at once. 1 = strictly one at a time (slowest).
- * 3 finishes the batch roughly 3x faster while still keeping every request small.
- */
-const val PARALLEL_REQUESTS = 2
+/** Recipes returned by ONE API request. The free tier counts requests, so bigger batches = more recipes per day. */
+const val RECIPES_PER_REQUEST = 2
 
 /** Each prompt gets a different angle, so results differ without needing to see each other. */
 val RECIPE_ANGLES = listOf(
@@ -186,6 +170,28 @@ class Store(context: Context) {
         (0 until arr.length()).map { Recipe.fromJson(arr.getJSONObject(it)) }
     }.getOrDefault(emptyList())
 
+    /** Epoch millis until which the AI is known to be rate limited (daily free quota). 0 = not blocked. */
+    fun loadBlockedUntil(keyId: Int): Long =
+        if (prefs.getInt("ai_blocked_key", 0) == keyId) prefs.getLong("ai_blocked_until", 0L) else 0L
+
+    /** The block is remembered per API key, so switching keys starts fresh. */
+    fun saveBlockedUntil(millis: Long, keyId: Int) {
+        prefs.edit().putLong("ai_blocked_until", millis).putInt("ai_blocked_key", keyId).apply()
+    }
+
+    /** The last generated batch plus the inputs it was made from, so reopening the app costs no requests. */
+    fun loadLastBatch(): Pair<String, List<Recipe>> = runCatching {
+        val o = JSONObject(prefs.getString("last_batch", "{}") ?: "{}")
+        val arr = o.optJSONArray("recipes") ?: JSONArray()
+        o.optString("sig", "") to (0 until arr.length()).map { Recipe.fromJson(arr.getJSONObject(it)) }
+    }.getOrDefault("" to emptyList())
+
+    fun saveLastBatch(sig: String, list: List<Recipe>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(it.toJson()) }
+        prefs.edit().putString("last_batch", JSONObject().put("sig", sig).put("recipes", arr).toString()).apply()
+    }
+
     fun saveSavedRecipes(list: List<Recipe>) {
         val arr = JSONArray()
         list.forEach { arr.put(it.toJson()) }
@@ -198,14 +204,6 @@ private enum class Screen { Home, Results, Saved }
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Firebase.initialize(context = this)
-        Firebase.appCheck.installAppCheckProviderFactory(
-            if (BuildConfig.DEBUG) {
-                DebugAppCheckProviderFactory.getInstance()
-            } else {
-                PlayIntegrityAppCheckProviderFactory.getInstance()
-            }
-        )
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
@@ -225,11 +223,13 @@ fun RecipeApp() {
     val store = remember { Store(context) }
     var input by remember { mutableStateOf("") }
     var pantry by remember { mutableStateOf(store.loadPantry()) }
-    var recipes by remember { mutableStateOf(listOf<Recipe>()) }
+    val lastBatch = remember { store.loadLastBatch() }
+    var recipes by remember { mutableStateOf(lastBatch.second) }
+    var lastSig by remember { mutableStateOf(lastBatch.first) }
+    var blockedUntil by remember { mutableStateOf(store.loadBlockedUntil(BuildConfig.GEMINI_API_KEY.hashCode())) }
     var screen by remember { mutableStateOf(Screen.Home) }
     var savedReturn by remember { mutableStateOf(Screen.Home) }
     var isLoading by remember { mutableStateOf(false) }
-    var batchCount by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
     var cuisine by remember { mutableStateOf("Any") }
@@ -302,55 +302,47 @@ fun RecipeApp() {
             else "Switch on at least one ingredient."
             return
         }
+        val chosenCuisine = cuisine
+        val sig = (chosenIngredients.sortedBy { it.lowercase(Locale.ROOT) }.joinToString(",") + "|" + chosenCuisine)
+            .lowercase(Locale.ROOT)
+
+        // Same ingredients + cuisine as the batch we already have: show it, spend no request.
+        if (!more && recipes.isNotEmpty() && sig == lastSig) {
+            error = null
+            screen = Screen.Results
+            return
+        }
+        // Known to be over the daily limit: don't send requests that are certain to fail.
+        if (blockedUntil > System.currentTimeMillis()) {
+            error = "Free daily AI limit reached. It resets around ${RecipeAi.clock(blockedUntil)}. " +
+                    "Saved recipes and web search still work."
+            return
+        }
+
         job?.cancel()
         isLoading = true
         error = null
-        if (!more) {
-            recipes = emptyList()
-            batchCount = 0
-        }
-        // Go straight to the results screen so progress and any errors are visible.
+        if (!more) recipes = emptyList()
         screen = Screen.Results
-        val chosenCuisine = cuisine
-        val startAt = batchCount * RECIPES_PER_BATCH
-        batchCount++
-        val angles = (0 until RECIPES_PER_BATCH).map { RECIPE_ANGLES[(startAt + it) % RECIPE_ANGLES.size] }
+        val startAt = if (more) recipes.size else 0
+        val angles = (0 until RECIPES_PER_REQUEST).map { RECIPE_ANGLES[(startAt + it) % RECIPE_ANGLES.size] }
         val avoidTitles = recipes.map { it.title }
         job = scope.launch {
             try {
-                val model = createModel()
-                val gate = Semaphore(PARALLEL_REQUESTS)
-                var failures = 0
-                var firstError: String? = null
-                // Small prompts. Each recipe appears the moment it's ready.
-                coroutineScope {
-                    angles.forEach { angle ->
-                        launch {
-                            gate.withPermit {
-                                try {
-                                    val recipe = fetchRecipe(model, chosenIngredients, chosenCuisine, angle, avoidTitles)
-                                    if (recipes.none { it.key == recipe.key }) recipes = recipes + recipe
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    failures++
-                                    if (firstError == null) firstError = e.message?.take(160)
-                                }
-                            }
-                        }
-                    }
-                }
-                if (failures > 0) {
-                    error = if (recipes.isEmpty()) {
-                        firstError ?: "Could not generate recipes."
-                    } else {
-                        "$failures of $RECIPES_PER_BATCH couldn't be generated. ${firstError ?: ""}".trim()
-                    }
-                }
+                val batch = RecipeAi.generate(chosenIngredients, chosenCuisine, angles, avoidTitles)
+                recipes = recipes + batch.filter { r -> recipes.none { it.key == r.key } }
+                lastSig = sig
+                store.saveLastBatch(sig, recipes)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: RecipeAi.AiException) {
+                if (e.kind == RecipeAi.Kind.DAILY_QUOTA) {
+                    blockedUntil = System.currentTimeMillis() + e.retryAfterMs
+                    store.saveBlockedUntil(blockedUntil, BuildConfig.GEMINI_API_KEY.hashCode())
+                }
+                error = RecipeAi.userMessage(e)
             } catch (e: Exception) {
-                error = e.message?.take(180) ?: "Could not generate recipes."
+                error = e.message?.take(120) ?: "Could not generate recipes."
             } finally {
                 isLoading = false
             }
@@ -1057,7 +1049,11 @@ private fun ResultsScreen(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                if (isLoading) "Cooking..." else "Generate more",
+                when {
+                    isLoading -> "Cooking..."
+                    recipes.isEmpty() -> "Try again"
+                    else -> "Generate more"
+                },
                 color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.ExtraBold
@@ -1312,40 +1308,4 @@ private fun minutesOf(time: String): Int? {
         .find(time)?.groupValues?.get(1)?.toIntOrNull()
     if (hours != null || mins != null) return (hours ?: 0) * 60 + (mins ?: 0)
     return Regex("\\d+").find(time)?.value?.toIntOrNull()
-}
-
-private fun createModel() = Firebase.ai(
-    backend = GenerativeBackend.googleAI()
-).generativeModel("gemini-3.8-flash")
-
-/**
- * Asks for ONE short recipe per call so each response is small and fast.
- * [angle] gives each of the 6 prompts a different flavour so they don't need to see each other.
- */
-private suspend fun fetchRecipe(
-    model: com.google.firebase.ai.GenerativeModel,
-    ingredients: List<String>,
-    cuisine: String,
-    angle: String,
-    avoidTitles: List<String> = emptyList()
-): Recipe {
-    val cuisineLine = if (cuisine == "Any") "" else "The recipe must be authentic $cuisine cuisine.\n"
-    val avoidLine = if (avoidTitles.isEmpty()) "" else "Do NOT repeat these recipes: ${avoidTitles.joinToString("; ")}.\n"
-    val prompt = """
-        Create 1 practical recipe using mostly or only these ingredients (basic staples like salt, oil and water are fine):
-        ${ingredients.joinToString(", ")}.
-        Make it $angle.
-        ${cuisineLine}${avoidLine}Keep it SHORT: at most 8 ingredient lines and at most 5 steps, each step one brief sentence.
-        Return ONLY valid JSON with this exact shape:
-        {"title":"string","time":"string","difficulty":"Easy|Medium|Hard","ingredients":["string"],"steps":["string"]}
-    """.trimIndent()
-
-    val response = model.generateContent(prompt)
-    val text = response.text ?: throw IllegalStateException("Gemini returned no text")
-    val start = text.indexOf('{')
-    val end = text.lastIndexOf('}')
-    if (start < 0 || end <= start) {
-        throw IllegalStateException("Gemini did not return valid recipe JSON")
-    }
-    return Recipe.fromJson(JSONObject(text.substring(start, end + 1))).copy(cuisine = cuisine)
 }
