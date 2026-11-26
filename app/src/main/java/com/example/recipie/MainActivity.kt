@@ -280,6 +280,8 @@ fun RecipeApp() {
 
     fun removeIngredient(name: String) = updatePantry(pantry.filterNot { it.name == name })
 
+    fun removeIngredients(names: Set<String>) = updatePantry(pantry.filterNot { it.name in names })
+
     fun setAllIngredients(on: Boolean) = updatePantry(pantry.map { it.copy(on = on) })
 
     fun addCustomCuisine(raw: String) {
@@ -424,6 +426,7 @@ fun RecipeApp() {
                 onAdd = { addIngredients(it) },
                 onToggle = { toggleIngredient(it) },
                 onRemove = { removeIngredient(it) },
+                onRemoveMany = { removeIngredients(it) },
                 onSetAll = { setAllIngredients(it) },
                 cuisine = cuisine,
                 onCuisine = { cuisine = it },
@@ -452,6 +455,7 @@ private fun HomeScreen(
     onAdd: (String) -> Unit,
     onToggle: (String) -> Unit,
     onRemove: (String) -> Unit,
+    onRemoveMany: (Set<String>) -> Unit,
     onSetAll: (Boolean) -> Unit,
     cuisine: String,
     onCuisine: (String) -> Unit,
@@ -469,6 +473,7 @@ private fun HomeScreen(
 ) {
     var pantryQuery by remember { mutableStateOf("") }
     var editMode by remember { mutableStateOf(false) }
+    var selectedForDelete by remember { mutableStateOf(setOf<String>()) }
     var showSearch by remember { mutableStateOf(false) }
     var showCustom by remember { mutableStateOf(false) }
     var customInput by remember { mutableStateOf("") }
@@ -613,7 +618,10 @@ private fun HomeScreen(
                             Spacer(Modifier.width(6.dp))
                         }
                         Spacer(Modifier.weight(1f))
-                        SmallPill(if (editMode) "Done" else "Edit", filled = editMode) { editMode = !editMode }
+                        SmallPill(if (editMode) "Done" else "Edit", filled = editMode) {
+                            editMode = !editMode
+                            if (!editMode) selectedForDelete = emptySet()
+                        }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -640,34 +648,72 @@ private fun HomeScreen(
                         ) {
                             visible.forEach { (index, item) ->
                                 val shape = RoundedCornerShape(22.dp)
+                                val isSelectedForDelete = selectedForDelete.contains(item.name)
                                 val bg = when {
-                                    editMode -> Color.White
+                                    editMode && isSelectedForDelete -> RpTomato
+                                    editMode -> RpMint
                                     item.on -> chipColors[index % chipColors.size]
                                     else -> RpOff
                                 }
                                 val borderColor = when {
-                                    editMode -> RpTomato
+                                    editMode && isSelectedForDelete -> RpTomato
+                                    editMode -> RpInk
                                     item.on -> RpInk
                                     else -> RpOffBorder
+                                }
+                                val textColor = when {
+                                    editMode && isSelectedForDelete -> Color.White
+                                    item.on || editMode -> RpInk
+                                    else -> RpOffText
                                 }
                                 Box(
                                     Modifier
                                         .clip(shape)
                                         .background(bg)
                                         .border(1.5.dp, borderColor, shape)
-                                        .clickable { if (editMode) onRemove(item.name) else onToggle(item.name) }
+                                        .clickable {
+                                            if (editMode) {
+                                                selectedForDelete = if (isSelectedForDelete) {
+                                                    selectedForDelete - item.name
+                                                } else {
+                                                    selectedForDelete + item.name
+                                                }
+                                            } else {
+                                                onToggle(item.name)
+                                            }
+                                        }
                                         .padding(horizontal = 16.dp, vertical = 10.dp)
                                 ) {
                                     Text(
-                                        when {
-                                            editMode -> "${item.name}  🗑"
-                                            else -> item.name
-                                        },
-                                        color = if (item.on || editMode) RpInk else RpOffText,
+                                        item.name,
+                                        color = textColor,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.ExtraBold
                                     )
                                 }
+                            }
+                        }
+                        if (editMode && selectedForDelete.isNotEmpty()) {
+                            Spacer(Modifier.height(14.dp))
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                                    .clip(RoundedCornerShape(23.dp))
+                                    .background(RpTomato)
+                                    .clickable {
+                                        onRemoveMany(selectedForDelete)
+                                        selectedForDelete = emptySet()
+                                        editMode = false
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "Delete Selected (${selectedForDelete.size})",
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
                             }
                         }
                     }
