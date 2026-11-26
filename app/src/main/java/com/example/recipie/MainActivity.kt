@@ -10,6 +10,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +39,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -60,7 +62,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.unit.Dp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.offset
 import com.example.recipie.ui.theme.RecipieTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -446,7 +469,7 @@ fun RecipeApp() {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun HomeScreen(
     input: String,
@@ -479,43 +502,68 @@ private fun HomeScreen(
     var customInput by remember { mutableStateOf("") }
     val chipColors = listOf(RpMustard, RpMint, RpPeach)
 
+    var bottomBarHeightPx by remember { mutableStateOf(0) }
+    val density = LocalDensity.current
+    val bottomBarHeightDp = with(density) { bottomBarHeightPx.toDp() }
+
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 200.dp)
+                .padding(bottom = bottomBarHeightDp + 16.dp)
         ) {
             Column(
                 Modifier
                     .fillMaxWidth()
                     .background(RpTomato, RoundedCornerShape(bottomStart = 40.dp, bottomEnd = 40.dp))
                     .statusBarsPadding()
-                    .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 56.dp)
+                    .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 44.dp)
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("recipie", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(Color.White)
-                                .clickable { onOpenSaved() }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text("Saved (${saved.size})", color = RpInk, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                        }
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(RpMustard)
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text("AI chef", color = RpInk, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                    Image(
+                        painter = painterResource(id = R.drawable.wordmark_on_tomato),
+                        contentDescription = "recipie",
+                        modifier = Modifier
+                            .height(34.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .border(1.5.dp, RpInk, CircleShape)
+                            .clickable { onOpenSaved() }
+                            .semantics {
+                                contentDescription = "Saved recipes"
+                                role = Role.Button
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        RpIcon(RpIconKind.Bookmark, RpInk, 19.dp)
+                        if (saved.isNotEmpty()) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 4.dp, y = (-4).dp)
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(RpMustard)
+                                    .border(1.5.dp, RpInk, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "${saved.size}",
+                                    color = RpInk,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
                         }
                     }
                 }
@@ -523,17 +571,10 @@ private fun HomeScreen(
                 Text(
                     "What's in your fridge?",
                     color = Color.White,
-                    fontSize = 46.sp,
-                    lineHeight = 46.sp,
-                    letterSpacing = (-1.5).sp,
+                    fontSize = 30.sp,
+                    lineHeight = 32.sp,
+                    letterSpacing = (-0.5).sp,
                     fontWeight = FontWeight.ExtraBold
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "Add what you have and let the AI chef cook up tonight's dinner.",
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium
                 )
             }
 
@@ -543,7 +584,7 @@ private fun HomeScreen(
                     .padding(horizontal = 20.dp)
                     .layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints)
-                        val pull = 34.dp.roundToPx()
+                        val pull = 26.dp.roundToPx()
                         layout(placeable.width, placeable.height - pull) {
                             placeable.place(0, -pull)
                         }
@@ -565,7 +606,10 @@ private fun HomeScreen(
                                 "Try chicken, rice, tomatoes",
                                 color = RpMuted,
                                 fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         BasicTextField(
@@ -589,7 +633,7 @@ private fun HomeScreen(
                             .clip(RoundedCornerShape(14.dp))
                             .background(RpMustard)
                             .clickable { onAdd(input) }
-                            .padding(horizontal = 20.dp),
+                            .padding(horizontal = 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text("Add", color = RpInk, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
@@ -598,29 +642,104 @@ private fun HomeScreen(
             }
 
             Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp)) {
-                SavedCard(saved, onOpenSaved)
-                Spacer(Modifier.height(26.dp))
-
                 // ---- IN YOUR KITCHEN: permanent pantry with on/off toggles
-                SectionLabel("IN YOUR KITCHEN")
-                if (pantry.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        SmallPill("Search", filled = showSearch) {
-                            showSearch = !showSearch
-                            if (!showSearch) pantryQuery = ""
-                        }
-                        Spacer(Modifier.width(6.dp))
+                val activeCount = pantry.count { item -> item.on }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "IN YOUR KITCHEN · $activeCount",
+                        color = RpMuted,
+                        fontSize = 13.sp,
+                        letterSpacing = 1.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         if (!editMode) {
-                            SmallPill("All") { onSetAll(true) }
-                            Spacer(Modifier.width(6.dp))
-                            SmallPill("None") { onSetAll(false) }
-                            Spacer(Modifier.width(6.dp))
+                            Box(
+                                Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(if (showSearch) RpInk.copy(alpha = 0.1f) else Color.Transparent)
+                                    .clickable {
+                                        showSearch = !showSearch
+                                        if (!showSearch) pantryQuery = ""
+                                    }
+                                    .semantics {
+                                        contentDescription = "Search ingredients"
+                                        role = Role.Button
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                RpIcon(RpIconKind.Search, RpInk, 20.dp)
+                            }
+                            var showMenu by remember { mutableStateOf(false) }
+                            Box(
+                                Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .clickable { showMenu = true }
+                                    .semantics {
+                                        contentDescription = "Select all or clear"
+                                        role = Role.Button
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                RpIcon(RpIconKind.Tune, RpInk, 20.dp)
+                                DropdownMenu(
+                                    expanded = showMenu,
+                                    onDismissRequest = { showMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Select all") },
+                                        onClick = {
+                                            onSetAll(true)
+                                            showMenu = false
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Clear all") },
+                                        onClick = {
+                                            onSetAll(false)
+                                            showMenu = false
+                                        }
+                                    )
+                                }
+                            }
                         }
-                        Spacer(Modifier.weight(1f))
-                        SmallPill(if (editMode) "Done" else "Edit", filled = editMode) {
-                            editMode = !editMode
-                            if (!editMode) selectedForDelete = emptySet()
+                        Box(
+                            Modifier
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(if (editMode) RpInk else Color.Transparent)
+                                .border(1.5.dp, RpInk, RoundedCornerShape(20.dp))
+                                .clickable {
+                                    editMode = !editMode
+                                    if (!editMode) selectedForDelete = emptySet()
+                                }
+                                .semantics {
+                                    contentDescription = "Edit ingredients"
+                                    role = Role.Button
+                                }
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                if (editMode) "Done" else "Edit",
+                                color = if (editMode) Color.White else RpInk,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
                         }
                     }
                 }
@@ -666,6 +785,7 @@ private fun HomeScreen(
                                     item.on || editMode -> RpInk
                                     else -> RpOffText
                                 }
+                                val showCheck = item.on && !editMode
                                 Box(
                                     Modifier
                                         .clip(shape)
@@ -684,12 +804,20 @@ private fun HomeScreen(
                                         }
                                         .padding(horizontal = 16.dp, vertical = 10.dp)
                                 ) {
-                                    Text(
-                                        item.name,
-                                        color = textColor,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (showCheck) {
+                                            RpIcon(RpIconKind.Check, RpInk, 15.dp)
+                                        }
+                                        Text(
+                                            item.name,
+                                            color = textColor,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -719,30 +847,78 @@ private fun HomeScreen(
                     }
                 }
 
-                // ---- CUISINE (built-in + your own)
+                // ---- CUISINE (3-column grid)
                 Spacer(Modifier.height(26.dp))
                 SectionLabel("CUISINE")
                 Spacer(Modifier.height(12.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    BASE_CUISINES.forEach { c -> CuisineChip(c, c == cuisine, { onCuisine(c) }) }
-                    customCuisines.forEach { c ->
-                        CuisineChip(c, c == cuisine, { onCuisine(c) }, onRemove = { onRemoveCuisine(c) })
-                    }
-                    val addShape = RoundedCornerShape(22.dp)
-                    Box(
-                        Modifier
-                            .clip(addShape)
-                            .background(if (showCustom) RpMustard else Color.Transparent)
-                            .border(1.5.dp, RpInk, addShape)
-                            .clickable { showCustom = !showCustom }
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
-                    ) {
-                        Text("+ Your own", color = RpInk, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                    }
+                val cuisineList = BASE_CUISINES + customCuisines + "+ Your own"
+                var cuisineFontSp by remember { mutableStateOf(13f) }
+                LaunchedEffect(customCuisines) {
+                    cuisineFontSp = 13f
                 }
+                cuisineList.chunked(3).forEach { chunk ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        chunk.forEach { item ->
+                            val isOwn = item == "+ Your own"
+                            val isCustom = customCuisines.contains(item)
+                            val selected = item == cuisine
+                            val bg = if (isOwn && showCustom) RpMustard else if (selected) RpInk else Color.Transparent
+                            val borderCol = if (selected) RpInk else RpMuted
+                            val textCol = if (selected) Color.White else RpInk
+
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(bg)
+                                    .border(1.5.dp, borderCol, RoundedCornerShape(22.dp))
+                                    .clickable {
+                                        if (isOwn) {
+                                            showCustom = !showCustom
+                                        } else {
+                                            onCuisine(item)
+                                        }
+                                    }
+                                    .padding(horizontal = 2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    item,
+                                    color = textCol,
+                                    fontSize = cuisineFontSp.sp,
+                                    fontWeight = if (isOwn || selected) FontWeight.ExtraBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    onTextLayout = { textLayoutResult ->
+                                        if (textLayoutResult.hasVisualOverflow && cuisineFontSp > 11f) {
+                                            cuisineFontSp -= 0.5f
+                                        }
+                                    }
+                                )
+                                if (isCustom) {
+                                    Box(
+                                        Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .size(36.dp)
+                                            .clickable { onRemoveCuisine(item) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        RpIcon(RpIconKind.Close, if (selected) Color.White else RpMuted, 12.dp)
+                                    }
+                                }
+                            }
+                        }
+                        repeat(3 - chunk.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+
                 if (showCustom) {
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -770,27 +946,7 @@ private fun HomeScreen(
 
                 // ---- MAX INGREDIENTS
                 Spacer(Modifier.height(26.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SectionLabel("MAX INGREDIENTS")
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(RpMustard)
-                            .border(1.5.dp, RpInk, RoundedCornerShape(16.dp))
-                            .padding(horizontal = 12.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            "$maxIngredients ingredients max",
-                            color = RpInk,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                }
+                SectionLabel("MAX INGREDIENTS")
                 Spacer(Modifier.height(10.dp))
                 Column(
                     Modifier
@@ -798,8 +954,45 @@ private fun HomeScreen(
                         .clip(RoundedCornerShape(22.dp))
                         .background(Color.White)
                         .border(2.dp, RpInk, RoundedCornerShape(22.dp))
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
                 ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        Text(
+                            "Up to",
+                            color = RpMuted,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            Text(
+                                "$maxIngredients",
+                                color = RpInk,
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Text(
+                                " ingredients",
+                                color = RpMuted,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                     Slider(
                         value = maxIngredients.toFloat(),
                         onValueChange = { onMaxIngredientsChange(it.roundToInt().coerceIn(2, 20)) },
@@ -826,6 +1019,7 @@ private fun HomeScreen(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .onSizeChanged { bottomBarHeightPx = it.height }
                 .background(RpCream)
                 .navigationBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp)
@@ -842,20 +1036,32 @@ private fun HomeScreen(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .height(64.dp)
-                    .clip(RoundedCornerShape(32.dp))
+                    .height(68.dp)
+                    .clip(RoundedCornerShape(34.dp))
                     .background(RpInk)
                     .clickable(enabled = !isLoading) { onFind() }
-                    .padding(start = 28.dp, end = 9.dp),
+                    .padding(start = 24.dp, end = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    if (isLoading) "Cooking..." else "Find recipes",
-                    color = Color.White,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
+                val activeCount = pantry.count { it.on }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (isLoading) "Cooking..." else "Find recipes",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        if (isLoading) "Please wait..." else if (activeCount == 0) "Add an ingredient to start" else "${if (activeCount == 1) "1 ingredient" else "$activeCount ingredients"} · ${if (cuisine == "Any") "Any cuisine" else cuisine}",
+                        color = Color(0xFFD5CEC6),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Box(
                     Modifier
                         .size(46.dp)
@@ -870,20 +1076,21 @@ private fun HomeScreen(
                             color = RpInk
                         )
                     } else {
-                        Text("→", color = RpInk, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                        RpIcon(RpIconKind.ArrowRight, RpInk, 22.dp)
                     }
                 }
             }
             Text(
-                "or search the web instead",
-                color = RpMuted,
+                "Search the web instead",
+                color = RpInk,
                 fontSize = 14.sp,
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .clickable { onWeb() }
-                    .padding(top = 12.dp, bottom = 4.dp)
+                    .wrapContentHeight(Alignment.CenterVertically)
             )
         }
     }
@@ -898,26 +1105,6 @@ private fun SectionLabel(text: String) {
         letterSpacing = 1.sp,
         fontWeight = FontWeight.ExtraBold
     )
-}
-
-@Composable
-private fun SmallPill(label: String, filled: Boolean = false, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
-    Box(
-        Modifier
-            .clip(shape)
-            .background(if (filled) RpInk else Color.Transparent)
-            .border(1.5.dp, RpInk, shape)
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-    ) {
-        Text(
-            label,
-            color = if (filled) Color.White else RpInk,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.ExtraBold
-        )
-    }
 }
 
 @Composable
@@ -950,59 +1137,14 @@ private fun CuisineChip(
                 )
         )
         if (onRemove != null) {
-            Text(
-                "×",
-                color = if (selected) Color.White else RpMuted,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier
+            Box(
+                Modifier
                     .clickable { onRemove() }
-                    .padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
-            )
-        }
-    }
-}
-
-/** Prominent entry point to saved recipes, shown at the top of the home screen. */
-@Composable
-private fun SavedCard(saved: List<Recipe>, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(24.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(RpMint)
-            .border(2.dp, RpInk, shape)
-            .clickable { onClick() }
-            .padding(start = 18.dp, top = 14.dp, bottom = 14.dp, end = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("Saved recipes", color = RpInk, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                if (saved.isEmpty()) "Save recipes you love and they'll live here."
-                else "${saved.size} saved · latest: ${saved.first().title}",
-                color = RpInk,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Box(
-            Modifier
-                .size(46.dp)
-                .clip(CircleShape)
-                .background(RpInk),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                if (saved.isEmpty()) "→" else "${saved.size}",
-                color = Color.White,
-                fontSize = if (saved.isEmpty()) 22.sp else 18.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
+                    .padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                RpIcon(RpIconKind.Close, if (selected) Color.White else RpMuted, 14.dp)
+            }
         }
     }
 }
@@ -1021,13 +1163,14 @@ private fun ScreenHeader(onBack: () -> Unit, savedCount: Int? = null, onOpenSave
             Text("←", color = RpInk, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
         }
         Spacer(Modifier.width(10.dp))
-        Text(
-            "recipie",
-            color = RpInk,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.weight(1f)
+        Image(
+            painter = painterResource(id = R.drawable.wordmark_on_cream),
+            contentDescription = "recipie",
+            modifier = Modifier
+                .height(34.dp),
+            contentScale = ContentScale.Fit
         )
+        Spacer(Modifier.weight(1f))
         if (savedCount != null) {
             val shape = RoundedCornerShape(20.dp)
             Box(
@@ -1070,15 +1213,14 @@ private fun SearchField(value: String, onChange: (String) -> Unit, placeholder: 
             )
         }
         if (value.isNotEmpty()) {
-            Text(
-                "×",
-                color = RpMuted,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier
+            Box(
+                Modifier
                     .clickable { onChange("") }
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-            )
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                RpIcon(RpIconKind.Close, RpMuted, 16.dp)
+            }
         }
     }
 }
@@ -1096,6 +1238,26 @@ private fun ResultsScreen(
     onBack: () -> Unit
 ) {
     val tileColors = listOf(RpMustard, RpMint, RpPeach)
+    var loadingStep by remember { mutableStateOf(0) }
+    val loadingMessages = listOf(
+        "Checking your fridge...",
+        "Gathering ingredients...",
+        "Consulting the AI chef...",
+        "Cooking up a storm...",
+        "Almost ready..."
+    )
+    LaunchedEffect(isLoading) {
+        if (isLoading) {
+            while (true) {
+                kotlinx.coroutines.delay(1500)
+                loadingStep = (loadingStep + 1) % loadingMessages.size
+            }
+        } else {
+            loadingStep = 0
+        }
+    }
+    val currentLoadingText = loadingMessages[loadingStep]
+
     Column(
         Modifier
             .fillMaxSize()
@@ -1107,19 +1269,23 @@ private fun ResultsScreen(
         ScreenHeader(onBack = onBack, savedCount = saved.size, onOpenSaved = onOpenSaved)
         Spacer(Modifier.height(22.dp))
         Text(
-            if (recipes.isEmpty()) "Cooking..." else "Ideas for tonight",
+            if (isLoading) currentLoadingText else if (recipes.isEmpty()) "No recipes found" else "Ideas for tonight",
             color = RpInk,
-            fontSize = 38.sp,
-            lineHeight = 38.sp,
+            fontSize = 32.sp,
+            lineHeight = 34.sp,
             letterSpacing = (-1.5).sp,
-            fontWeight = FontWeight.ExtraBold
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(8.dp))
         Text(
             ingredients.joinToString(", "),
             color = RpMuted,
             fontSize = 14.sp,
-            fontWeight = FontWeight.Medium
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(8.dp))
         recipes.forEachIndexed { index, recipe ->
@@ -1131,27 +1297,10 @@ private fun ResultsScreen(
                 total = ingredients.size,
                 featured = index == 0,
                 tileColor = tileColors[index % tileColors.size],
-                actionLabel = if (isSaved) "Saved ✓" else "Save",
+                actionLabel = if (isSaved) "Saved" else "Save",
                 actionFilled = isSaved,
                 onAction = { onToggleSave(recipe) }
             )
-        }
-        if (isLoading) {
-            Spacer(Modifier.height(18.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp, color = RpInk)
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    "Cooking...",
-                    color = RpMuted,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-            }
         }
         error?.let {
             Spacer(Modifier.height(14.dp))
@@ -1169,7 +1318,7 @@ private fun ResultsScreen(
         ) {
             Text(
                 when {
-                    isLoading -> "Cooking..."
+                    isLoading -> currentLoadingText
                     recipes.isEmpty() -> "Try again"
                     else -> "Generate more"
                 },
@@ -1447,4 +1596,74 @@ private fun minutesOf(time: String): Int? {
         .find(time)?.groupValues?.get(1)?.toIntOrNull()
     if (hours != null || mins != null) return (hours ?: 0) * 60 + (mins ?: 0)
     return Regex("\\d+").find(time)?.value?.toIntOrNull()
+}
+
+private enum class RpIconKind { Search, Tune, Edit, Bookmark, Check, ArrowRight, Close }
+
+@Composable
+private fun RpIcon(kind: RpIconKind, color: Color, size: Dp = 20.dp, modifier: Modifier = Modifier) {
+    val strokeWidthPx = with(LocalDensity.current) { 2.dp.toPx() }
+    Canvas(modifier = modifier.size(size)) {
+        val scale = size.toPx() / 24f
+        drawContext.transform.scale(scale, scale, pivot = Offset.Zero)
+        val stroke = Stroke(width = strokeWidthPx / scale, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+        when (kind) {
+            RpIconKind.Search -> {
+                drawCircle(color = color, radius = 6.5f, center = Offset(10.5f, 10.5f), style = stroke)
+                drawLine(color = color, start = Offset(15.5f, 15.5f), end = Offset(20f, 20f), strokeWidth = stroke.width, cap = stroke.cap)
+            }
+            RpIconKind.Tune -> {
+                listOf(6f to 15f, 12f to 9f, 18f to 16f).forEach { (y, knobX) ->
+                    drawLine(color = color, start = Offset(4f, y), end = Offset(20f, y), strokeWidth = stroke.width, cap = stroke.cap)
+                    drawCircle(color = RpCream, radius = 2.6f, center = Offset(knobX, y))
+                    drawCircle(color = color, radius = 2.6f, center = Offset(knobX, y), style = stroke)
+                }
+            }
+            RpIconKind.Edit -> {
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(4f, 20f)
+                    lineTo(4f, 16f)
+                    lineTo(15f, 5f)
+                    lineTo(19f, 9f)
+                    lineTo(8f, 20f)
+                    close()
+                }
+                drawPath(path = path, color = color, style = stroke)
+                drawLine(color = color, start = Offset(12.5f, 7.5f), end = Offset(16.5f, 11.5f), strokeWidth = stroke.width, cap = stroke.cap)
+            }
+            RpIconKind.Bookmark -> {
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(7f, 4f)
+                    lineTo(17f, 4f)
+                    lineTo(17f, 20f)
+                    lineTo(12f, 16f)
+                    lineTo(7f, 20f)
+                    close()
+                }
+                drawPath(path = path, color = color, style = stroke)
+            }
+            RpIconKind.Check -> {
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(5f, 12.5f)
+                    lineTo(10f, 17.5f)
+                    lineTo(19f, 7f)
+                }
+                drawPath(path = path, color = color, style = stroke)
+            }
+            RpIconKind.ArrowRight -> {
+                drawLine(color = color, start = Offset(4f, 12f), end = Offset(20f, 12f), strokeWidth = stroke.width, cap = stroke.cap)
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(14f, 6f)
+                    lineTo(20f, 12f)
+                    lineTo(14f, 18f)
+                }
+                drawPath(path = path, color = color, style = stroke)
+            }
+            RpIconKind.Close -> {
+                drawLine(color = color, start = Offset(6f, 6f), end = Offset(18f, 18f), strokeWidth = stroke.width, cap = stroke.cap)
+                drawLine(color = color, start = Offset(18f, 6f), end = Offset(6f, 18f), strokeWidth = stroke.width, cap = stroke.cap)
+            }
+        }
+    }
 }
