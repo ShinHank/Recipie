@@ -38,6 +38,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,6 +68,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val RpTomato = Color(0xFFD93A1C)
 private val RpMustard = Color(0xFFFFC83D)
@@ -197,6 +200,12 @@ class Store(context: Context) {
         list.forEach { arr.put(it.toJson()) }
         prefs.edit().putString("saved_recipes", arr.toString()).apply()
     }
+
+    fun loadMaxIngredients(): Int = prefs.getInt("max_ingredients", 6)
+
+    fun saveMaxIngredients(max: Int) {
+        prefs.edit().putInt("max_ingredients", max).apply()
+    }
 }
 
 private enum class Screen { Home, Results, Saved }
@@ -234,9 +243,16 @@ fun RecipeApp() {
     var job by remember { mutableStateOf<Job?>(null) }
     var cuisine by remember { mutableStateOf("Any") }
     var customCuisines by remember { mutableStateOf(store.loadCustomCuisines()) }
+    var maxIngredients by remember { mutableStateOf(store.loadMaxIngredients()) }
     var saved by remember { mutableStateOf(store.loadSavedRecipes()) }
 
     val active = pantry.filter { it.on }.map { it.name }
+
+    fun setMaxIngredients(value: Int) {
+        val clamped = value.coerceIn(1, 30)
+        maxIngredients = clamped
+        store.saveMaxIngredients(clamped)
+    }
 
     fun updatePantry(list: List<PantryItem>) {
         pantry = list
@@ -263,6 +279,8 @@ fun RecipeApp() {
         updatePantry(pantry.map { if (it.name == name) it.copy(on = !it.on) else it })
 
     fun removeIngredient(name: String) = updatePantry(pantry.filterNot { it.name == name })
+
+    fun removeIngredients(names: Set<String>) = updatePantry(pantry.filterNot { it.name in names })
 
     fun setAllIngredients(on: Boolean) = updatePantry(pantry.map { it.copy(on = on) })
 
@@ -303,7 +321,7 @@ fun RecipeApp() {
             return
         }
         val chosenCuisine = cuisine
-        val sig = (chosenIngredients.sortedBy { it.lowercase(Locale.ROOT) }.joinToString(",") + "|" + chosenCuisine)
+        val sig = (chosenIngredients.sortedBy { it.lowercase(Locale.ROOT) }.joinToString(",") + "|" + chosenCuisine + "|" + maxIngredients)
             .lowercase(Locale.ROOT)
 
         // Same ingredients + cuisine as the batch we already have: show it, spend no request.
@@ -329,7 +347,7 @@ fun RecipeApp() {
         val avoidTitles = recipes.map { it.title }
         job = scope.launch {
             try {
-                val batch = RecipeAi.generate(chosenIngredients, chosenCuisine, angles, avoidTitles)
+                val batch = RecipeAi.generate(chosenIngredients, chosenCuisine, angles, avoidTitles, maxIngredients)
                 recipes = recipes + batch.filter { r -> recipes.none { it.key == r.key } }
                 lastSig = sig
                 store.saveLastBatch(sig, recipes)
@@ -408,12 +426,15 @@ fun RecipeApp() {
                 onAdd = { addIngredients(it) },
                 onToggle = { toggleIngredient(it) },
                 onRemove = { removeIngredient(it) },
+                onRemoveMany = { removeIngredients(it) },
                 onSetAll = { setAllIngredients(it) },
                 cuisine = cuisine,
                 onCuisine = { cuisine = it },
                 customCuisines = customCuisines,
                 onAddCuisine = { addCustomCuisine(it) },
                 onRemoveCuisine = { removeCustomCuisine(it) },
+                maxIngredients = maxIngredients,
+                onMaxIngredientsChange = { setMaxIngredients(it) },
                 saved = saved,
                 onOpenSaved = { savedReturn = Screen.Home; screen = Screen.Saved },
                 isLoading = isLoading,
@@ -434,12 +455,15 @@ private fun HomeScreen(
     onAdd: (String) -> Unit,
     onToggle: (String) -> Unit,
     onRemove: (String) -> Unit,
+    onRemoveMany: (Set<String>) -> Unit,
     onSetAll: (Boolean) -> Unit,
     cuisine: String,
     onCuisine: (String) -> Unit,
     customCuisines: List<String>,
     onAddCuisine: (String) -> Unit,
     onRemoveCuisine: (String) -> Unit,
+    maxIngredients: Int,
+    onMaxIngredientsChange: (Int) -> Unit,
     saved: List<Recipe>,
     onOpenSaved: () -> Unit,
     isLoading: Boolean,
@@ -449,6 +473,7 @@ private fun HomeScreen(
 ) {
     var pantryQuery by remember { mutableStateOf("") }
     var editMode by remember { mutableStateOf(false) }
+    var selectedForDelete by remember { mutableStateOf(setOf<String>()) }
     var showSearch by remember { mutableStateOf(false) }
     var showCustom by remember { mutableStateOf(false) }
     var customInput by remember { mutableStateOf("") }
@@ -593,7 +618,10 @@ private fun HomeScreen(
                             Spacer(Modifier.width(6.dp))
                         }
                         Spacer(Modifier.weight(1f))
-                        SmallPill(if (editMode) "Done" else "Edit", filled = editMode) { editMode = !editMode }
+                        SmallPill(if (editMode) "Done" else "Edit", filled = editMode) {
+                            editMode = !editMode
+                            if (!editMode) selectedForDelete = emptySet()
+                        }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -620,34 +648,72 @@ private fun HomeScreen(
                         ) {
                             visible.forEach { (index, item) ->
                                 val shape = RoundedCornerShape(22.dp)
+                                val isSelectedForDelete = selectedForDelete.contains(item.name)
                                 val bg = when {
-                                    editMode -> Color.White
+                                    editMode && isSelectedForDelete -> RpTomato
+                                    editMode -> RpMint
                                     item.on -> chipColors[index % chipColors.size]
                                     else -> RpOff
                                 }
                                 val borderColor = when {
-                                    editMode -> RpTomato
+                                    editMode && isSelectedForDelete -> RpTomato
+                                    editMode -> RpInk
                                     item.on -> RpInk
                                     else -> RpOffBorder
+                                }
+                                val textColor = when {
+                                    editMode && isSelectedForDelete -> Color.White
+                                    item.on || editMode -> RpInk
+                                    else -> RpOffText
                                 }
                                 Box(
                                     Modifier
                                         .clip(shape)
                                         .background(bg)
                                         .border(1.5.dp, borderColor, shape)
-                                        .clickable { if (editMode) onRemove(item.name) else onToggle(item.name) }
+                                        .clickable {
+                                            if (editMode) {
+                                                selectedForDelete = if (isSelectedForDelete) {
+                                                    selectedForDelete - item.name
+                                                } else {
+                                                    selectedForDelete + item.name
+                                                }
+                                            } else {
+                                                onToggle(item.name)
+                                            }
+                                        }
                                         .padding(horizontal = 16.dp, vertical = 10.dp)
                                 ) {
                                     Text(
-                                        when {
-                                            editMode -> "${item.name}  🗑"
-                                            else -> item.name
-                                        },
-                                        color = if (item.on || editMode) RpInk else RpOffText,
+                                        item.name,
+                                        color = textColor,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.ExtraBold
                                     )
                                 }
+                            }
+                        }
+                        if (editMode && selectedForDelete.isNotEmpty()) {
+                            Spacer(Modifier.height(14.dp))
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                                    .clip(RoundedCornerShape(23.dp))
+                                    .background(RpTomato)
+                                    .clickable {
+                                        onRemoveMany(selectedForDelete)
+                                        selectedForDelete = emptySet()
+                                        editMode = false
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "Delete Selected (${selectedForDelete.size})",
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
                             }
                         }
                     }
@@ -699,6 +765,58 @@ private fun HomeScreen(
                         ) {
                             Text("Add", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                         }
+                    }
+                }
+
+                // ---- MAX INGREDIENTS
+                Spacer(Modifier.height(26.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SectionLabel("MAX INGREDIENTS")
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(RpMustard)
+                            .border(1.5.dp, RpInk, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            "$maxIngredients ingredients max",
+                            color = RpInk,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Color.White)
+                        .border(2.dp, RpInk, RoundedCornerShape(22.dp))
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Slider(
+                        value = maxIngredients.toFloat(),
+                        onValueChange = { onMaxIngredientsChange(it.roundToInt().coerceIn(2, 20)) },
+                        valueRange = 2f..20f,
+                        steps = 17,
+                        colors = SliderDefaults.colors(
+                            thumbColor = RpTomato,
+                            activeTrackColor = RpTomato,
+                            inactiveTrackColor = RpOffBorder
+                        )
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("2", color = RpMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("20", color = RpMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1008,6 +1126,7 @@ private fun ResultsScreen(
             val isSaved = saved.any { it.key == recipe.key }
             RecipeCard(
                 recipe = recipe,
+                userIngredients = ingredients,
                 matched = matchCount(recipe, ingredients),
                 total = ingredients.size,
                 featured = index == 0,
@@ -1169,6 +1288,7 @@ private fun SavedScreen(
 @Composable
 private fun RecipeCard(
     recipe: Recipe,
+    userIngredients: List<String> = emptyList(),
     matched: Int,
     total: Int,
     featured: Boolean,
@@ -1259,7 +1379,26 @@ private fun RecipeCard(
             Spacer(Modifier.height(14.dp))
             Text("Ingredients", color = fg, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.height(4.dp))
-            recipe.ingredients.forEach { Text("• $it", color = fg, fontSize = 13.sp) }
+            val (availableColor, missingColor) = if (featured) {
+                Color(0xFFA7F3D0) to Color(0xFFFFB4AB)
+            } else {
+                Color(0xFF2E7D32) to Color(0xFFD32F2F)
+            }
+            val (availableList, missingList) = recipe.ingredients.partition { item ->
+                userIngredients.any { userItem ->
+                    userItem.isNotBlank() && (item.contains(userItem, ignoreCase = true) || userItem.contains(item, ignoreCase = true))
+                }
+            }
+            if (userIngredients.isNotEmpty()) {
+                availableList.forEach {
+                    Text("• $it", color = availableColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+                missingList.forEach {
+                    Text("• $it", color = missingColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+            } else {
+                recipe.ingredients.forEach { Text("• $it", color = fg, fontSize = 13.sp) }
+            }
             if (recipe.steps.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 Text("Directions", color = fg, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)

@@ -19,24 +19,19 @@ import java.util.Locale
  *  - ONE request returns every recipe of a batch (the free tier counts requests, not recipes).
  *  - Failures are classified, so the UI can say something useful instead of showing raw API text.
  *  - Per-minute limits are waited out once; per-day limits are never retried (it would only waste quota).
- *  - On a daily limit the next model in [MODELS] is tried, since quotas are per model.
  *
  * The key comes from BuildConfig.GEMINI_API_KEY (set in local.properties). It is embedded in the APK,
  * so this is for personal / sideloaded use only.
  */
 object RecipeAi {
-    /** Tried in order. Add another model name here to get a fallback when the first one is used up. */
-    private val MODELS = listOf("gemini-3.8-flash")
+    /** The one model used for every request. */
+    private const val MODEL = "gemini-3.1-flash-lite"
 
     private const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models"
     private const val MAX_ATTEMPTS = 2
     private const val MAX_AUTO_WAIT_MS = 30_000L
 
-    /** Turned off automatically if the API rejects the thinking setting for a model. */
-    @Volatile
-    private var sendThinkingOff = true
-
-    enum class Kind { DAILY_QUOTA, RATE_LIMITED, API_KEY, NETWORK, BAD_RESPONSE, OTHER }
+    enum class Kind { DAILY_QUOTA, RATE_LIMITED, API_KEY, NETWORK, OVERLOADED, BAD_RESPONSE, OTHER }
 
     class AiException(
         val kind: Kind,
@@ -53,23 +48,14 @@ object RecipeAi {
         ingredients: List<String>,
         cuisine: String,
         angles: List<String>,
-        avoidTitles: List<String>
+        avoidTitles: List<String>,
+        maxIngredients: Int = 6
     ): List<Recipe> {
         if (BuildConfig.GEMINI_API_KEY.isBlank()) {
             throw AiException(Kind.API_KEY, "Missing API key")
         }
-        val prompt = buildPrompt(ingredients, cuisine, angles, avoidTitles)
-        var last: AiException? = null
-        for (name in MODELS) {
-            try {
-                return generateWithRetry(name, prompt, angles.size, cuisine)
-            } catch (e: AiException) {
-                last = e
-                // Only a used-up daily quota is worth moving to another model for.
-                if (e.kind != Kind.DAILY_QUOTA) throw e
-            }
-        }
-        throw last ?: AiException(Kind.OTHER, "No model configured.")
+        val prompt = buildPrompt(ingredients, cuisine, angles, avoidTitles, maxIngredients)
+        return generateWithRetry(MODEL, prompt, angles.size, cuisine)
     }
 
     private suspend fun generateWithRetry(model: String, prompt: String, count: Int, cuisine: String): List<Recipe> {
@@ -85,7 +71,7 @@ object RecipeAi {
                 val failure = e as? AiException ?: classify(e)
                 val canRetry = attempt < MAX_ATTEMPTS && when (failure.kind) {
                     Kind.RATE_LIMITED -> failure.retryAfterMs <= MAX_AUTO_WAIT_MS
-                    Kind.NETWORK, Kind.BAD_RESPONSE -> true
+                    Kind.NETWORK, Kind.BAD_RESPONSE, Kind.OVERLOADED -> true
                     else -> false // daily quota, bad key, other: retrying cannot help
                 }
                 if (!canRetry) throw failure
@@ -96,27 +82,11 @@ object RecipeAi {
 
     /** Blocking HTTPS call. Returns the model's text. Run on Dispatchers.IO. */
     private fun post(model: String, prompt: String, count: Int): String {
-        try {
-            return postOnce(model, prompt, count, thinkingOff = sendThinkingOff)
-        } catch (e: HttpFailure) {
-            // Some models reject the thinking field. Drop it once and remember that.
-            if (e.code == 400 && sendThinkingOff && e.message.orEmpty().contains("think", ignoreCase = true)) {
-                sendThinkingOff = false
-                return postOnce(model, prompt, count, thinkingOff = false)
-            }
-            throw e
-        }
-    }
-
-    private fun postOnce(model: String, prompt: String, count: Int, thinkingOff: Boolean): String {
         val generationConfig = JSONObject()
             .put("responseMimeType", "application/json")
             // ~300 tokens per short recipe, plus headroom. Hard cap keeps usage predictable.
             .put("maxOutputTokens", 350 * count + 150)
             .put("temperature", 0.9)
-        if (thinkingOff) {
-            generationConfig.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
-        }
         val body = JSONObject()
             .put(
                 "contents",
@@ -156,7 +126,8 @@ object RecipeAi {
         ingredients: List<String>,
         cuisine: String,
         angles: List<String>,
-        avoidTitles: List<String>
+        avoidTitles: List<String>,
+        maxIngredients: Int = 6
     ): String {
         val cuisineLine = if (cuisine == "Any") "" else "All recipes must be authentic $cuisine cuisine.\n"
         val avoidLine = if (avoidTitles.isEmpty()) "" else "Do NOT repeat: ${avoidTitles.joinToString("; ")}.\n"
@@ -164,7 +135,15 @@ object RecipeAi {
         return """
             ${angles.size} different recipes from: ${ingredients.joinToString(", ")} (salt, oil, water allowed).
             Styles, one each: $styles.
-            ${cuisineLine}${avoidLine}Max 6 ingredient lines, max 4 steps, each step under 12 words.
+            MaxIngredients: Each recipe must use at most $maxIngredients total ingredients.
+            ${cuisineLine}${avoidLine}Do as many steps as needed but limit to maximum of two sentences per step.
+            Put a time on steps so the user know how long exactly it will take, make the time consistent so it sums up to the total amount of time.
+            Don't put number on steps, it's already automated.
+            If possible put a heat setting or level. example: low, medium, high heat/ degrees if oven.
+            Try to not always have a missing ingredients. 
+            Max Ingredients doesn't mean you need that many, it means you can go that many but its not a must to be that exact amount.
+            Remember to not include recipes that needed professional handling such as recipes that might be poisonous when handled wrongly.
+            You may find recipes for rare ingredients but you must not add rare missing ingredients.
             JSON only: {"recipes":[{"title":"string","time":"string","difficulty":"Easy|Medium|Hard","ingredients":["string"],"steps":["string"]}]}
         """.trimIndent()
     }
@@ -208,7 +187,8 @@ object RecipeAi {
             }
             code == 401 || code == 403 || "api key" in lower || "api_key" in lower ->
                 AiException(Kind.API_KEY, msg)
-            code in 500..599 || e is IOException -> AiException(Kind.NETWORK, msg)
+            e is IOException -> AiException(Kind.NETWORK, "${e.javaClass.simpleName}: $msg")
+            code in 500..599 -> AiException(Kind.OVERLOADED, "Google server error $code: $msg")
             else -> AiException(Kind.OTHER, msg)
         }
     }
@@ -235,7 +215,8 @@ object RecipeAi {
                     "Saved recipes and web search still work."
         Kind.RATE_LIMITED -> "Too many requests too fast. Wait ${(e.retryAfterMs / 1000).coerceAtLeast(5)}s and try again."
         Kind.API_KEY -> "API key missing or rejected. Check GEMINI_API_KEY in local.properties."
-        Kind.NETWORK -> "No connection or the server is busy. Try again."
+        Kind.OVERLOADED -> "Google's AI is busy right now. Wait a minute and try again."
+        Kind.NETWORK -> "Couldn't reach the AI (${e.message?.take(140)}). Try again."
         Kind.BAD_RESPONSE -> "The AI gave an unreadable answer. Try again."
         Kind.OTHER -> e.message?.take(120) ?: "Could not generate recipes."
     }
