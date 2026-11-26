@@ -38,6 +38,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,6 +68,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val RpTomato = Color(0xFFD93A1C)
 private val RpMustard = Color(0xFFFFC83D)
@@ -197,6 +200,12 @@ class Store(context: Context) {
         list.forEach { arr.put(it.toJson()) }
         prefs.edit().putString("saved_recipes", arr.toString()).apply()
     }
+
+    fun loadMaxIngredients(): Int = prefs.getInt("max_ingredients", 6)
+
+    fun saveMaxIngredients(max: Int) {
+        prefs.edit().putInt("max_ingredients", max).apply()
+    }
 }
 
 private enum class Screen { Home, Results, Saved }
@@ -234,9 +243,16 @@ fun RecipeApp() {
     var job by remember { mutableStateOf<Job?>(null) }
     var cuisine by remember { mutableStateOf("Any") }
     var customCuisines by remember { mutableStateOf(store.loadCustomCuisines()) }
+    var maxIngredients by remember { mutableStateOf(store.loadMaxIngredients()) }
     var saved by remember { mutableStateOf(store.loadSavedRecipes()) }
 
     val active = pantry.filter { it.on }.map { it.name }
+
+    fun setMaxIngredients(value: Int) {
+        val clamped = value.coerceIn(1, 30)
+        maxIngredients = clamped
+        store.saveMaxIngredients(clamped)
+    }
 
     fun updatePantry(list: List<PantryItem>) {
         pantry = list
@@ -303,7 +319,7 @@ fun RecipeApp() {
             return
         }
         val chosenCuisine = cuisine
-        val sig = (chosenIngredients.sortedBy { it.lowercase(Locale.ROOT) }.joinToString(",") + "|" + chosenCuisine)
+        val sig = (chosenIngredients.sortedBy { it.lowercase(Locale.ROOT) }.joinToString(",") + "|" + chosenCuisine + "|" + maxIngredients)
             .lowercase(Locale.ROOT)
 
         // Same ingredients + cuisine as the batch we already have: show it, spend no request.
@@ -329,7 +345,7 @@ fun RecipeApp() {
         val avoidTitles = recipes.map { it.title }
         job = scope.launch {
             try {
-                val batch = RecipeAi.generate(chosenIngredients, chosenCuisine, angles, avoidTitles)
+                val batch = RecipeAi.generate(chosenIngredients, chosenCuisine, angles, avoidTitles, maxIngredients)
                 recipes = recipes + batch.filter { r -> recipes.none { it.key == r.key } }
                 lastSig = sig
                 store.saveLastBatch(sig, recipes)
@@ -414,6 +430,8 @@ fun RecipeApp() {
                 customCuisines = customCuisines,
                 onAddCuisine = { addCustomCuisine(it) },
                 onRemoveCuisine = { removeCustomCuisine(it) },
+                maxIngredients = maxIngredients,
+                onMaxIngredientsChange = { setMaxIngredients(it) },
                 saved = saved,
                 onOpenSaved = { savedReturn = Screen.Home; screen = Screen.Saved },
                 isLoading = isLoading,
@@ -440,6 +458,8 @@ private fun HomeScreen(
     customCuisines: List<String>,
     onAddCuisine: (String) -> Unit,
     onRemoveCuisine: (String) -> Unit,
+    maxIngredients: Int,
+    onMaxIngredientsChange: (Int) -> Unit,
     saved: List<Recipe>,
     onOpenSaved: () -> Unit,
     isLoading: Boolean,
@@ -699,6 +719,58 @@ private fun HomeScreen(
                         ) {
                             Text("Add", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                         }
+                    }
+                }
+
+                // ---- MAX INGREDIENTS
+                Spacer(Modifier.height(26.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SectionLabel("MAX INGREDIENTS")
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(RpMustard)
+                            .border(1.5.dp, RpInk, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            "$maxIngredients ingredients max",
+                            color = RpInk,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Color.White)
+                        .border(2.dp, RpInk, RoundedCornerShape(22.dp))
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Slider(
+                        value = maxIngredients.toFloat(),
+                        onValueChange = { onMaxIngredientsChange(it.roundToInt().coerceIn(2, 20)) },
+                        valueRange = 2f..20f,
+                        steps = 17,
+                        colors = SliderDefaults.colors(
+                            thumbColor = RpTomato,
+                            activeTrackColor = RpTomato,
+                            inactiveTrackColor = RpOffBorder
+                        )
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("2", color = RpMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("20", color = RpMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1008,6 +1080,7 @@ private fun ResultsScreen(
             val isSaved = saved.any { it.key == recipe.key }
             RecipeCard(
                 recipe = recipe,
+                userIngredients = ingredients,
                 matched = matchCount(recipe, ingredients),
                 total = ingredients.size,
                 featured = index == 0,
@@ -1169,6 +1242,7 @@ private fun SavedScreen(
 @Composable
 private fun RecipeCard(
     recipe: Recipe,
+    userIngredients: List<String> = emptyList(),
     matched: Int,
     total: Int,
     featured: Boolean,
@@ -1259,7 +1333,26 @@ private fun RecipeCard(
             Spacer(Modifier.height(14.dp))
             Text("Ingredients", color = fg, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.height(4.dp))
-            recipe.ingredients.forEach { Text("• $it", color = fg, fontSize = 13.sp) }
+            val (availableColor, missingColor) = if (featured) {
+                Color(0xFFA7F3D0) to Color(0xFFFFB4AB)
+            } else {
+                Color(0xFF2E7D32) to Color(0xFFD32F2F)
+            }
+            val (availableList, missingList) = recipe.ingredients.partition { item ->
+                userIngredients.any { userItem ->
+                    userItem.isNotBlank() && (item.contains(userItem, ignoreCase = true) || userItem.contains(item, ignoreCase = true))
+                }
+            }
+            if (userIngredients.isNotEmpty()) {
+                availableList.forEach {
+                    Text("• $it", color = availableColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+                missingList.forEach {
+                    Text("• $it", color = missingColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+            } else {
+                recipe.ingredients.forEach { Text("• $it", color = fg, fontSize = 13.sp) }
+            }
             if (recipe.steps.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 Text("Directions", color = fg, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
