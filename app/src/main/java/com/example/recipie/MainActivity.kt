@@ -104,6 +104,15 @@ private val RpOff = Color(0xFFEAE5DF)
 private val RpOffBorder = Color(0xFFD5CEC6)
 private val RpOffText = Color(0xFF9A928A)
 
+val TASTE_OPTIONS = listOf(
+    "Sweet",
+    "Salty",
+    "Sour",
+    "Bitter",
+    "Umami",
+    "Spicy"
+)
+
 val BASE_CUISINES = listOf(
     "Any", "Chinese", "Japanese", "Italian", "Korean", "Thai",
     "Indian", "Mexican", "French", "Mediterranean", "American"
@@ -229,6 +238,15 @@ class Store(context: Context) {
     fun saveMaxIngredients(max: Int) {
         prefs.edit().putInt("max_ingredients", max).apply()
     }
+
+    fun loadTastes(): List<String> = runCatching {
+        val arr = JSONArray(prefs.getString("selected_tastes", "[]"))
+        (0 until arr.length()).map { arr.getString(it) }
+    }.getOrDefault(emptyList())
+
+    fun saveTastes(list: List<String>) {
+        prefs.edit().putString("selected_tastes", JSONArray(list).toString()).apply()
+    }
 }
 
 private enum class Screen { Home, Results, Saved }
@@ -267,6 +285,7 @@ fun RecipeApp() {
     var cuisine by remember { mutableStateOf("Any") }
     var customCuisines by remember { mutableStateOf(store.loadCustomCuisines()) }
     var maxIngredients by remember { mutableStateOf(store.loadMaxIngredients()) }
+    var selectedTastes by remember { mutableStateOf(store.loadTastes()) }
     var saved by remember { mutableStateOf(store.loadSavedRecipes()) }
 
     val active = pantry.filter { it.on }.map { it.name }
@@ -275,6 +294,16 @@ fun RecipeApp() {
         val clamped = value.coerceIn(1, 30)
         maxIngredients = clamped
         store.saveMaxIngredients(clamped)
+    }
+
+    fun toggleTaste(name: String) {
+        val list = if (selectedTastes.contains(name)) {
+            selectedTastes - name
+        } else {
+            selectedTastes + name
+        }
+        selectedTastes = list
+        store.saveTastes(list)
     }
 
     fun updatePantry(list: List<PantryItem>) {
@@ -344,7 +373,8 @@ fun RecipeApp() {
             return
         }
         val chosenCuisine = cuisine
-        val sig = (chosenIngredients.sortedBy { it.lowercase(Locale.ROOT) }.joinToString(",") + "|" + chosenCuisine + "|" + maxIngredients)
+        val tastesSig = selectedTastes.sorted().joinToString("&")
+        val sig = (chosenIngredients.sortedBy { it.lowercase(Locale.ROOT) }.joinToString(",") + "|" + chosenCuisine + "|" + maxIngredients + "|" + tastesSig)
             .lowercase(Locale.ROOT)
 
         // Same ingredients + cuisine as the batch we already have: show it, spend no request.
@@ -370,7 +400,7 @@ fun RecipeApp() {
         val avoidTitles = recipes.map { it.title }
         job = scope.launch {
             try {
-                val batch = RecipeAi.generate(chosenIngredients, chosenCuisine, angles, avoidTitles, maxIngredients)
+                val batch = RecipeAi.generate(chosenIngredients, chosenCuisine, angles, avoidTitles, maxIngredients, selectedTastes)
                 recipes = recipes + batch.filter { r -> recipes.none { it.key == r.key } }
                 lastSig = sig
                 store.saveLastBatch(sig, recipes)
@@ -458,6 +488,8 @@ fun RecipeApp() {
                 onRemoveCuisine = { removeCustomCuisine(it) },
                 maxIngredients = maxIngredients,
                 onMaxIngredientsChange = { setMaxIngredients(it) },
+                selectedTastes = selectedTastes,
+                onToggleTaste = { toggleTaste(it) },
                 saved = saved,
                 onOpenSaved = { savedReturn = Screen.Home; screen = Screen.Saved },
                 isLoading = isLoading,
@@ -487,6 +519,8 @@ private fun HomeScreen(
     onRemoveCuisine: (String) -> Unit,
     maxIngredients: Int,
     onMaxIngredientsChange: (Int) -> Unit,
+    selectedTastes: List<String>,
+    onToggleTaste: (String) -> Unit,
     saved: List<Recipe>,
     onOpenSaved: () -> Unit,
     isLoading: Boolean,
@@ -944,6 +978,53 @@ private fun HomeScreen(
                     }
                 }
 
+                // ---- TASTE PREFERENCE (Sweet, Salty, Sour, Bitter, Umami, Spicy)
+                Spacer(Modifier.height(26.dp))
+                SectionLabel("TASTE PREFERENCE")
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Pick any combination (e.g. Sweet + Sour for Sweet & Sour)",
+                    color = RpMuted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TASTE_OPTIONS.forEach { taste ->
+                        val selected = selectedTastes.contains(taste)
+                        val shape = RoundedCornerShape(22.dp)
+                        val bg = if (selected) RpMustard else Color.White
+                        val borderColor = if (selected) RpInk else RpOffBorder
+                        val textColor = RpInk
+                        Box(
+                            Modifier
+                                .clip(shape)
+                                .background(bg)
+                                .border(1.5.dp, borderColor, shape)
+                                .clickable { onToggleTaste(taste) }
+                                .padding(horizontal = 14.dp, vertical = 9.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (selected) {
+                                    RpIcon(RpIconKind.Check, RpInk, 14.dp)
+                                }
+                                Text(
+                                    taste,
+                                    color = textColor,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // ---- MAX INGREDIENTS
                 Spacer(Modifier.height(26.dp))
                 SectionLabel("MAX INGREDIENTS")
@@ -1045,6 +1126,17 @@ private fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 val activeCount = pantry.count { it.on }
+                val tastePart = when {
+                    selectedTastes.isEmpty() -> ""
+                    selectedTastes.size == 1 -> " · ${selectedTastes[0]}"
+                    selectedTastes.size == 2 -> " · ${selectedTastes[0]} & ${selectedTastes[1]}"
+                    else -> " · ${selectedTastes.joinToString("+")}"
+                }
+                val subtitleText = when {
+                    isLoading -> "Please wait..."
+                    activeCount == 0 -> "Add an ingredient to start"
+                    else -> "${if (activeCount == 1) "1 ingredient" else "$activeCount ingredients"} · ${if (cuisine == "Any") "Any cuisine" else cuisine}$tastePart"
+                }
                 Column(Modifier.weight(1f)) {
                     Text(
                         if (isLoading) "Cooking..." else "Find recipes",
@@ -1054,7 +1146,7 @@ private fun HomeScreen(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        if (isLoading) "Please wait..." else if (activeCount == 0) "Add an ingredient to start" else "${if (activeCount == 1) "1 ingredient" else "$activeCount ingredients"} · ${if (cuisine == "Any") "Any cuisine" else cuisine}",
+                        subtitleText,
                         color = Color(0xFFD5CEC6),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
