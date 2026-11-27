@@ -139,6 +139,19 @@ val RECIPE_ANGLES = listOf(
 /** An ingredient in the permanent pantry. [on] = currently switched on for recipe generation. */
 data class PantryItem(val name: String, val on: Boolean = true)
 
+/** A dietary restriction / allergen. [on] = currently active (forbidden from recipe generation). */
+data class DietaryItem(val name: String, val on: Boolean = true)
+
+private fun isRestricted(ingredientName: String, activeRestrictions: List<String>): Boolean {
+    if (activeRestrictions.isEmpty()) return false
+    return activeRestrictions.any { restr ->
+        restr.isNotBlank() && (
+            ingredientName.contains(restr, ignoreCase = true) ||
+            restr.contains(ingredientName, ignoreCase = true)
+        )
+    }
+}
+
 data class Recipe(
     val title: String,
     val time: String,
@@ -255,6 +268,26 @@ class Store(context: Context) {
     fun saveDifficulty(diff: String) {
         prefs.edit().putString("selected_difficulty", diff).apply()
     }
+
+    fun loadRestrictions(): List<DietaryItem> = runCatching {
+        val arr = JSONArray(prefs.getString("dietary_restrictions", "[]"))
+        (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            DietaryItem(o.getString("name"), o.optBoolean("on", true))
+        }
+    }.getOrDefault(listOf(
+        DietaryItem("Pork", false),
+        DietaryItem("Peanuts", false),
+        DietaryItem("Dairy", false),
+        DietaryItem("Gluten", false),
+        DietaryItem("Shellfish", false)
+    ))
+
+    fun saveRestrictions(list: List<DietaryItem>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(JSONObject().put("name", it.name).put("on", it.on)) }
+        prefs.edit().putString("dietary_restrictions", arr.toString()).apply()
+    }
 }
 
 private enum class Screen { Home, Results, Saved }
@@ -295,9 +328,55 @@ fun RecipeApp() {
     var maxIngredients by remember { mutableStateOf(store.loadMaxIngredients()) }
     var selectedTastes by remember { mutableStateOf(store.loadTastes()) }
     var difficulty by remember { mutableStateOf(store.loadDifficulty()) }
+    var dietaryRestrictions by remember { mutableStateOf(store.loadRestrictions()) }
     var saved by remember { mutableStateOf(store.loadSavedRecipes()) }
 
     val active = pantry.filter { it.on }.map { it.name }
+    val activeRestrictions = dietaryRestrictions.filter { it.on }.map { it.name }
+
+    fun updatePantry(list: List<PantryItem>) {
+        pantry = list
+        store.savePantry(list)
+    }
+
+    fun updateRestrictions(list: List<DietaryItem>) {
+        dietaryRestrictions = list
+        store.saveRestrictions(list)
+        val activeRestr = list.filter { it.on }.map { it.name }
+        val updatedPantry = pantry.map { item ->
+            if (item.on && isRestricted(item.name, activeRestr)) {
+                item.copy(on = false)
+            } else {
+                item
+            }
+        }
+        if (updatedPantry != pantry) {
+            updatePantry(updatedPantry)
+        }
+    }
+
+    fun addRestriction(raw: String) {
+        val parts = raw.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+        var list = dietaryRestrictions
+        parts.forEach { name ->
+            val idx = list.indexOfFirst { it.name.equals(name, ignoreCase = true) }
+            list = if (idx >= 0) {
+                list.mapIndexed { i, item -> if (i == idx) item.copy(on = true) else item }
+            } else {
+                list + DietaryItem(name, on = true)
+            }
+        }
+        if (parts.isNotEmpty()) updateRestrictions(list)
+    }
+
+    fun toggleRestriction(name: String) =
+        updateRestrictions(dietaryRestrictions.map { if (it.name == name) it.copy(on = !it.on) else it })
+
+    fun removeRestriction(name: String) = updateRestrictions(dietaryRestrictions.filterNot { it.name == name })
+
+    fun removeRestrictions(names: Set<String>) = updateRestrictions(dietaryRestrictions.filterNot { it.name in names })
+
+    fun setAllRestrictions(on: Boolean) = updateRestrictions(dietaryRestrictions.map { it.copy(on = on) })
 
     fun setMaxIngredients(value: Int) {
         val clamped = value.coerceIn(1, 30)
@@ -320,35 +399,49 @@ fun RecipeApp() {
         store.saveTastes(list)
     }
 
-    fun updatePantry(list: List<PantryItem>) {
-        pantry = list
-        store.savePantry(list)
-    }
-
     fun addIngredients(raw: String) {
         val parts = raw.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
         var list = pantry
+        var restrictedWarned = false
         parts.forEach { name ->
+            val restricted = isRestricted(name, activeRestrictions)
+            if (restricted) restrictedWarned = true
             val idx = list.indexOfFirst { it.name.equals(name, ignoreCase = true) }
             list = if (idx >= 0) {
-                list.mapIndexed { i, item -> if (i == idx) item.copy(on = true) else item }
+                list.mapIndexed { i, item -> if (i == idx) item.copy(on = !restricted) else item }
             } else {
-                list + PantryItem(name, on = true)
+                list + PantryItem(name, on = !restricted)
             }
         }
         if (parts.isNotEmpty()) updatePantry(list)
         input = ""
-        error = null
+        error = if (restrictedWarned) "Restricted ingredients were added, but kept OFF due to active Dietary Restrictions." else null
     }
 
-    fun toggleIngredient(name: String) =
+    fun toggleIngredient(name: String) {
+        val target = pantry.firstOrNull { it.name == name } ?: return
+        if (!target.on && isRestricted(name, activeRestrictions)) {
+            error = "\"$name\" cannot be turned ON because it is restricted under Dietary Restrictions."
+            return
+        }
+        error = null
         updatePantry(pantry.map { if (it.name == name) it.copy(on = !it.on) else it })
+    }
 
     fun removeIngredient(name: String) = updatePantry(pantry.filterNot { it.name == name })
 
     fun removeIngredients(names: Set<String>) = updatePantry(pantry.filterNot { it.name in names })
 
-    fun setAllIngredients(on: Boolean) = updatePantry(pantry.map { it.copy(on = on) })
+    fun setAllIngredients(on: Boolean) {
+        if (on) {
+            updatePantry(pantry.map { item ->
+                val restricted = isRestricted(item.name, activeRestrictions)
+                item.copy(on = !restricted)
+            })
+        } else {
+            updatePantry(pantry.map { it.copy(on = false) })
+        }
+    }
 
     fun addCustomCuisine(raw: String) {
         val name = raw.trim().replaceFirstChar { it.uppercase() }
@@ -388,7 +481,8 @@ fun RecipeApp() {
         }
         val chosenCuisine = cuisine
         val tastesSig = selectedTastes.sorted().joinToString("&")
-        val sig = (chosenIngredients.sortedBy { it.lowercase(Locale.ROOT) }.joinToString(",") + "|" + chosenCuisine + "|" + maxIngredients + "|" + difficulty + "|" + tastesSig)
+        val restrSig = activeRestrictions.sorted().joinToString(",")
+        val sig = (chosenIngredients.sortedBy { it.lowercase(Locale.ROOT) }.joinToString(",") + "|" + chosenCuisine + "|" + maxIngredients + "|" + difficulty + "|" + tastesSig + "|" + restrSig)
             .lowercase(Locale.ROOT)
 
         // Same ingredients + cuisine as the batch we already have: show it, spend no request.
@@ -414,7 +508,7 @@ fun RecipeApp() {
         val avoidTitles = recipes.map { it.title }
         job = scope.launch {
             try {
-                val batch = RecipeAi.generate(chosenIngredients, chosenCuisine, angles, avoidTitles, maxIngredients, selectedTastes, difficulty)
+                val batch = RecipeAi.generate(chosenIngredients, chosenCuisine, angles, avoidTitles, maxIngredients, selectedTastes, difficulty, activeRestrictions)
                 recipes = recipes + batch.filter { r -> recipes.none { it.key == r.key } }
                 lastSig = sig
                 store.saveLastBatch(sig, recipes)
@@ -506,6 +600,13 @@ fun RecipeApp() {
                 onToggleTaste = { toggleTaste(it) },
                 difficulty = difficulty,
                 onDifficulty = { setDifficulty(it) },
+                dietaryRestrictions = dietaryRestrictions,
+                activeRestrictions = activeRestrictions,
+                onAddRestriction = { addRestriction(it) },
+                onToggleRestriction = { toggleRestriction(it) },
+                onRemoveRestriction = { removeRestriction(it) },
+                onRemoveManyRestrictions = { removeRestrictions(it) },
+                onSetAllRestrictions = { setAllRestrictions(it) },
                 saved = saved,
                 onOpenSaved = { savedReturn = Screen.Home; screen = Screen.Saved },
                 isLoading = isLoading,
@@ -539,6 +640,13 @@ private fun HomeScreen(
     onToggleTaste: (String) -> Unit,
     difficulty: String,
     onDifficulty: (String) -> Unit,
+    dietaryRestrictions: List<DietaryItem>,
+    activeRestrictions: List<String>,
+    onAddRestriction: (String) -> Unit,
+    onToggleRestriction: (String) -> Unit,
+    onRemoveRestriction: (String) -> Unit,
+    onRemoveManyRestrictions: (Set<String>) -> Unit,
+    onSetAllRestrictions: (Boolean) -> Unit,
     saved: List<Recipe>,
     onOpenSaved: () -> Unit,
     isLoading: Boolean,
@@ -550,6 +658,15 @@ private fun HomeScreen(
     var editMode by remember { mutableStateOf(false) }
     var selectedForDelete by remember { mutableStateOf(setOf<String>()) }
     var showSearch by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
+
+    var restrictionInput by remember { mutableStateOf("") }
+    var restrictionQuery by remember { mutableStateOf("") }
+    var editModeRestriction by remember { mutableStateOf(false) }
+    var selectedRestrictionsForDelete by remember { mutableStateOf(setOf<String>()) }
+    var showSearchRestriction by remember { mutableStateOf(false) }
+    var showMenuRestriction by remember { mutableStateOf(false) }
+
     var showCustom by remember { mutableStateOf(false) }
     var customInput by remember { mutableStateOf("") }
     val chipColors = listOf(RpMustard, RpMint, RpPeach)
@@ -820,6 +937,7 @@ private fun HomeScreen(
                             visible.forEach { (index, item) ->
                                 val shape = RoundedCornerShape(22.dp)
                                 val isSelectedForDelete = selectedForDelete.contains(item.name)
+                                val restricted = isRestricted(item.name, activeRestrictions)
                                 val bg = when {
                                     editMode && isSelectedForDelete -> RpTomato
                                     editMode -> RpMint
@@ -829,6 +947,7 @@ private fun HomeScreen(
                                 val borderColor = when {
                                     editMode && isSelectedForDelete -> RpTomato
                                     editMode -> RpInk
+                                    restricted -> Color(0xFFE57373)
                                     item.on -> RpInk
                                     else -> RpOffBorder
                                 }
@@ -862,6 +981,8 @@ private fun HomeScreen(
                                     ) {
                                         if (showCheck) {
                                             RpIcon(RpIconKind.Check, RpInk, 15.dp)
+                                        } else if (restricted && !editMode) {
+                                            Text("🚫", fontSize = 12.sp)
                                         }
                                         Text(
                                             item.name,
@@ -890,6 +1011,252 @@ private fun HomeScreen(
                             ) {
                                 Text(
                                     "Delete Selected (${selectedForDelete.size})",
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // ---- DIETARY RESTRICTIONS
+                Spacer(Modifier.height(26.dp))
+                SectionLabel("DIETARY RESTRICTIONS")
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Switch ON any food items or allergens to strictly exclude them from your recipes",
+                    color = RpMuted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color.White)
+                        .border(1.5.dp, RpOffBorder, RoundedCornerShape(20.dp))
+                        .padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        if (restrictionInput.isEmpty()) {
+                            Text(
+                                "Add restriction (e.g. Pork, Peanuts, Beef)",
+                                color = RpMuted,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        BasicTextField(
+                            value = restrictionInput,
+                            onValueChange = { restrictionInput = it },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = RpInk,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            cursorBrush = SolidColor(RpInk),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = {
+                                if (restrictionInput.isNotBlank()) {
+                                    onAddRestriction(restrictionInput)
+                                    restrictionInput = ""
+                                }
+                            }),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(RpInk)
+                            .clickable {
+                                if (restrictionInput.isNotBlank()) {
+                                    onAddRestriction(restrictionInput)
+                                    restrictionInput = ""
+                                }
+                            }
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Add", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+
+                if (dietaryRestrictions.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(if (showSearchRestriction) RpMustard else Color.White)
+                                .border(1.5.dp, RpInk, CircleShape)
+                                .clickable {
+                                    showSearchRestriction = !showSearchRestriction
+                                    if (!showSearchRestriction) restrictionQuery = ""
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            RpIcon(RpIconKind.Search, RpInk, 18.dp)
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        if (!editModeRestriction) {
+                            Box {
+                                Box(
+                                    Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                        .border(1.5.dp, RpInk, CircleShape)
+                                        .clickable { showMenuRestriction = true },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    RpIcon(RpIconKind.Tune, RpInk, 20.dp)
+                                    DropdownMenu(
+                                        expanded = showMenuRestriction,
+                                        onDismissRequest = { showMenuRestriction = false }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("Select all") },
+                                            onClick = {
+                                                onSetAllRestrictions(true)
+                                                showMenuRestriction = false
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Clear all") },
+                                            onClick = {
+                                                onSetAllRestrictions(false)
+                                                showMenuRestriction = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Box(
+                            Modifier
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(if (editModeRestriction) RpInk else Color.Transparent)
+                                .border(1.5.dp, RpInk, RoundedCornerShape(20.dp))
+                                .clickable {
+                                    editModeRestriction = !editModeRestriction
+                                    if (!editModeRestriction) selectedRestrictionsForDelete = emptySet()
+                                }
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                if (editModeRestriction) "Done" else "Edit",
+                                color = if (editModeRestriction) Color.White else RpInk,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                if (dietaryRestrictions.isEmpty()) {
+                    Text(
+                        "No restrictions added yet. Add items above to strictly exclude them.",
+                        color = RpMuted,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                } else {
+                    if (showSearchRestriction) {
+                        SearchField(restrictionQuery, { restrictionQuery = it }, "Search restrictions")
+                        Spacer(Modifier.height(12.dp))
+                    }
+                    val rq = restrictionQuery.trim()
+                    val visibleRestrictions = dietaryRestrictions.withIndex().filter { rq.isEmpty() || it.value.name.contains(rq, ignoreCase = true) }
+                    if (visibleRestrictions.isEmpty()) {
+                        Text("Nothing matches \"$rq\".", color = RpMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            visibleRestrictions.forEach { (index, item) ->
+                                val shape = RoundedCornerShape(22.dp)
+                                val isSelectedForDelete = selectedRestrictionsForDelete.contains(item.name)
+                                val bg = when {
+                                    editModeRestriction && isSelectedForDelete -> RpTomato
+                                    editModeRestriction -> RpMint
+                                    item.on -> RpTomato
+                                    else -> RpOff
+                                }
+                                val borderColor = when {
+                                    editModeRestriction && isSelectedForDelete -> RpTomato
+                                    editModeRestriction -> RpInk
+                                    item.on -> RpTomato
+                                    else -> RpOffBorder
+                                }
+                                val textColor = when {
+                                    editModeRestriction && isSelectedForDelete -> Color.White
+                                    item.on -> Color.White
+                                    else -> RpOffText
+                                }
+                                Box(
+                                    Modifier
+                                        .clip(shape)
+                                        .background(bg)
+                                        .border(1.5.dp, borderColor, shape)
+                                        .clickable {
+                                            if (editModeRestriction) {
+                                                selectedRestrictionsForDelete = if (isSelectedForDelete) {
+                                                    selectedRestrictionsForDelete - item.name
+                                                } else {
+                                                    selectedRestrictionsForDelete + item.name
+                                                }
+                                            } else {
+                                                onToggleRestriction(item.name)
+                                            }
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (item.on && !editModeRestriction) {
+                                            Text("🚫", fontSize = 12.sp)
+                                        }
+                                        Text(
+                                            item.name,
+                                            color = textColor,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (editModeRestriction && selectedRestrictionsForDelete.isNotEmpty()) {
+                            Spacer(Modifier.height(14.dp))
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                                    .clip(RoundedCornerShape(23.dp))
+                                    .background(RpTomato)
+                                    .clickable {
+                                        onRemoveManyRestrictions(selectedRestrictionsForDelete)
+                                        selectedRestrictionsForDelete = emptySet()
+                                        editModeRestriction = false
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "Delete Selected (${selectedRestrictionsForDelete.size})",
                                     color = Color.White,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.ExtraBold
