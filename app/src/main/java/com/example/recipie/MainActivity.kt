@@ -117,6 +117,8 @@ val BASE_CUISINES = listOf(
     "Any", "Chinese", "Japanese", "Italian", "Korean", "Thai",
     "Indian", "Mexican", "French", "Mediterranean", "American"
 )
+
+val DIFFICULTY_OPTIONS = listOf("Any", "Easy", "Medium", "Hard")
 /** Recipes returned by ONE API request. The free tier counts requests, so bigger batches = more recipes per day. */
 const val RECIPES_PER_REQUEST = 2
 
@@ -247,6 +249,12 @@ class Store(context: Context) {
     fun saveTastes(list: List<String>) {
         prefs.edit().putString("selected_tastes", JSONArray(list).toString()).apply()
     }
+
+    fun loadDifficulty(): String = prefs.getString("selected_difficulty", "Any") ?: "Any"
+
+    fun saveDifficulty(diff: String) {
+        prefs.edit().putString("selected_difficulty", diff).apply()
+    }
 }
 
 private enum class Screen { Home, Results, Saved }
@@ -286,6 +294,7 @@ fun RecipeApp() {
     var customCuisines by remember { mutableStateOf(store.loadCustomCuisines()) }
     var maxIngredients by remember { mutableStateOf(store.loadMaxIngredients()) }
     var selectedTastes by remember { mutableStateOf(store.loadTastes()) }
+    var difficulty by remember { mutableStateOf(store.loadDifficulty()) }
     var saved by remember { mutableStateOf(store.loadSavedRecipes()) }
 
     val active = pantry.filter { it.on }.map { it.name }
@@ -294,6 +303,11 @@ fun RecipeApp() {
         val clamped = value.coerceIn(1, 30)
         maxIngredients = clamped
         store.saveMaxIngredients(clamped)
+    }
+
+    fun setDifficulty(diff: String) {
+        difficulty = diff
+        store.saveDifficulty(diff)
     }
 
     fun toggleTaste(name: String) {
@@ -374,7 +388,7 @@ fun RecipeApp() {
         }
         val chosenCuisine = cuisine
         val tastesSig = selectedTastes.sorted().joinToString("&")
-        val sig = (chosenIngredients.sortedBy { it.lowercase(Locale.ROOT) }.joinToString(",") + "|" + chosenCuisine + "|" + maxIngredients + "|" + tastesSig)
+        val sig = (chosenIngredients.sortedBy { it.lowercase(Locale.ROOT) }.joinToString(",") + "|" + chosenCuisine + "|" + maxIngredients + "|" + difficulty + "|" + tastesSig)
             .lowercase(Locale.ROOT)
 
         // Same ingredients + cuisine as the batch we already have: show it, spend no request.
@@ -400,7 +414,7 @@ fun RecipeApp() {
         val avoidTitles = recipes.map { it.title }
         job = scope.launch {
             try {
-                val batch = RecipeAi.generate(chosenIngredients, chosenCuisine, angles, avoidTitles, maxIngredients, selectedTastes)
+                val batch = RecipeAi.generate(chosenIngredients, chosenCuisine, angles, avoidTitles, maxIngredients, selectedTastes, difficulty)
                 recipes = recipes + batch.filter { r -> recipes.none { it.key == r.key } }
                 lastSig = sig
                 store.saveLastBatch(sig, recipes)
@@ -490,6 +504,8 @@ fun RecipeApp() {
                 onMaxIngredientsChange = { setMaxIngredients(it) },
                 selectedTastes = selectedTastes,
                 onToggleTaste = { toggleTaste(it) },
+                difficulty = difficulty,
+                onDifficulty = { setDifficulty(it) },
                 saved = saved,
                 onOpenSaved = { savedReturn = Screen.Home; screen = Screen.Saved },
                 isLoading = isLoading,
@@ -521,6 +537,8 @@ private fun HomeScreen(
     onMaxIngredientsChange: (Int) -> Unit,
     selectedTastes: List<String>,
     onToggleTaste: (String) -> Unit,
+    difficulty: String,
+    onDifficulty: (String) -> Unit,
     saved: List<Recipe>,
     onOpenSaved: () -> Unit,
     isLoading: Boolean,
@@ -978,6 +996,40 @@ private fun HomeScreen(
                     }
                 }
 
+                // ---- COOKING DIFFICULTY
+                Spacer(Modifier.height(26.dp))
+                SectionLabel("COOKING DIFFICULTY")
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DIFFICULTY_OPTIONS.forEach { option ->
+                        val selected = option == difficulty
+                        val bg = if (selected) RpInk else Color.Transparent
+                        val borderCol = if (selected) RpInk else RpMuted
+                        val textCol = if (selected) Color.White else RpInk
+
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(bg)
+                                .border(1.5.dp, borderCol, RoundedCornerShape(22.dp))
+                                .clickable { onDifficulty(option) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                option,
+                                color = textCol,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
                 // ---- TASTE PREFERENCE (Sweet, Salty, Sour, Bitter, Umami, Spicy)
                 Spacer(Modifier.height(26.dp))
                 SectionLabel("TASTE PREFERENCE")
@@ -1126,6 +1178,7 @@ private fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 val activeCount = pantry.count { it.on }
+                val diffPart = if (difficulty == "Any") "" else " · $difficulty"
                 val tastePart = when {
                     selectedTastes.isEmpty() -> ""
                     selectedTastes.size == 1 -> " · ${selectedTastes[0]}"
@@ -1135,7 +1188,7 @@ private fun HomeScreen(
                 val subtitleText = when {
                     isLoading -> "Please wait..."
                     activeCount == 0 -> "Add an ingredient to start"
-                    else -> "${if (activeCount == 1) "1 ingredient" else "$activeCount ingredients"} · ${if (cuisine == "Any") "Any cuisine" else cuisine}$tastePart"
+                    else -> "${if (activeCount == 1) "1 ingredient" else "$activeCount ingredients"} · ${if (cuisine == "Any") "Any cuisine" else cuisine}$diffPart$tastePart"
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
