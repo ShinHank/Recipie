@@ -75,6 +75,7 @@ fun RecipeApp() {
     var error by remember { mutableStateOf<String?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
     var cuisine by remember { mutableStateOf("Any") }
+    var dishName by remember { mutableStateOf<String?>(null) }
     var customCuisines by remember { mutableStateOf(store.loadCustomCuisines()) }
     var maxIngredients by remember { mutableStateOf(store.loadMaxIngredients()) }
     var saved by remember { mutableStateOf(store.loadSavedRecipes()) }
@@ -267,7 +268,8 @@ fun RecipeApp() {
         }
         var newCart = cart
         var addedCount = 0
-        missing.forEach { item ->
+        missing.forEach { raw ->
+            val item = simpleCartName(raw)
             val existingIdx = newCart.indexOfFirst { it.name.equals(item, ignoreCase = true) }
             if (existingIdx < 0) {
                 newCart = newCart + CartItem(name = item, bought = false, recipeTitle = recipe.title)
@@ -565,7 +567,57 @@ fun RecipeApp() {
         }
     }
 
+    fun cookDish(dish: String, more: Boolean = false) {
+        val name = dish.trim()
+        if (name.length < 2) {
+            error = "Type the dish you want to cook."
+            return
+        }
+        val restrSig = activeRestrictions.sorted().joinToString(",")
+        val sig = "dish|${name.lowercase(Locale.ROOT)}|${restrSig.lowercase(Locale.ROOT)}"
+        if (!more && recipes.isNotEmpty() && sig == lastSig) {
+            dishName = name
+            error = null
+            navigateTo(Screen.Results)
+            return
+        }
+        if (blockedUntil > System.currentTimeMillis()) {
+            error = "Free daily AI limit reached. It resets around ${RecipeAi.clock(blockedUntil)}. " +
+                    "Saved recipes and web search still work."
+            return
+        }
+        job?.cancel()
+        isLoading = true
+        error = null
+        if (!more || dishName?.equals(name, ignoreCase = true) != true) recipes = emptyList()
+        dishName = name
+        screenStack = listOf(Screen.Home, Screen.Results)
+        val avoidTitles = recipes.map { it.title }
+        job = scope.launch {
+            try {
+                val batch = RecipeAi.generateDish(name, avoidTitles, activeRestrictions)
+                recipes = recipes + batch.filter { r -> recipes.none { it.key == r.key } }
+                lastSig = sig
+                store.saveLastBatch(sig, recipes)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RecipeAi.AiException) {
+                if (e.kind == RecipeAi.Kind.DAILY_QUOTA) {
+                    blockedUntil = System.currentTimeMillis() + e.retryAfterMs
+                    store.saveBlockedUntil(blockedUntil, AI_BLOCK_ID)
+                }
+                error = if (e.kind == RecipeAi.Kind.BAD_RESPONSE) "Couldn't make a recipe for \"$name\". Check the spelling or try another dish."
+                else RecipeAi.userMessage(e)
+            } catch (e: Exception) {
+                error = e.message?.take(120) ?: "Could not generate a recipe."
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
     fun generate(more: Boolean = false) {
+        if (!more) dishName = null
         if (!more && input.isNotBlank()) addIngredients(input)
         val chosenIngredients = pantry.filter { it.on }.map { it.name }
         if (chosenIngredients.isEmpty()) {
@@ -695,7 +747,8 @@ fun RecipeApp() {
                 cartCount = cart.count { !it.bought },
                 isLoading = isLoading,
                 error = error,
-                onMore = { generate(more = true) },
+                dishName = dishName,
+                onMore = { dishName?.let { cookDish(it, more = true) } ?: generate(more = true) },
                 onToggleSave = { toggleSave(it) },
                 onAddToCart = { addToCart(it) },
                 onOpenSaved = { navigateTo(Screen.Saved) },
@@ -792,6 +845,7 @@ fun RecipeApp() {
                 isLoading = isLoading,
                 error = error,
                 onFind = { generate() },
+                onCookDish = { cookDish(it) },
                 onWeb = { searchWeb() }
             )
         }

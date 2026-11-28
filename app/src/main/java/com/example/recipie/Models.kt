@@ -100,6 +100,28 @@ fun cleanIngredientName(raw: String): String {
     return text.replaceFirstChar { it.lowercase(Locale.ROOT) }
 }
 
+private val CART_FILLER_WORDS = setOf(
+    "a", "an", "some", "few", "large", "medium", "small", "big", "fresh", "freshly", "ripe", "whole",
+    "boneless", "skinless", "finely", "roughly", "thinly", "coarsely", "chopped", "diced", "minced",
+    "sliced", "grated", "crushed", "peeled", "cooked", "raw", "extra", "good", "quality", "of"
+)
+
+/** Short shopping-list name: "2 tbsp finely chopped fresh ginger, peeled (optional)" -> "Ginger". */
+fun simpleCartName(raw: String): String {
+    var text = raw.trim()
+    text = text.replace(Regex("\\(.*?\\)"), " ")
+    text = text.split(',', ';', ':').first()
+    text = text.split(Regex("\\s+(?:-|–|—|for|to taste|or|plus|divided|optional)\\b", RegexOption.IGNORE_CASE)).first()
+    text = cleanIngredientName(text)
+    val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }.toMutableList()
+    while (words.size > 1 && words.first().lowercase(Locale.ROOT) in CART_FILLER_WORDS) words.removeAt(0)
+    val cleaned = words.filter { it.lowercase(Locale.ROOT) !in CART_FILLER_WORDS }
+        .ifEmpty { words }
+        .joinToString(" ").trim()
+    val result = cleaned.ifBlank { raw.trim() }
+    return result.replaceFirstChar { it.uppercase(Locale.ROOT) }
+}
+
 fun isIngredientAvailable(ingredientName: String, userIngredients: List<String>): Boolean {
     val clean = ingredientName.trim().lowercase(Locale.ROOT)
     if (clean.contains("water") || clean == "water") return true

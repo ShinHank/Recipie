@@ -112,6 +112,7 @@ internal fun HomeScreen(
     isLoading: Boolean,
     error: String?,
     onFind: () -> Unit,
+    onCookDish: (String) -> Unit,
     onWeb: () -> Unit
 ) {
     var pantryQuery by remember { mutableStateOf("") }
@@ -128,6 +129,8 @@ internal fun HomeScreen(
     val haptics = LocalHapticFeedback.current
     var showCustom by remember { mutableStateOf(false) }
     var customInput by remember { mutableStateOf("") }
+    var dishInput by remember { mutableStateOf("") }
+    var showDish by remember { mutableStateOf(false) }
     var showCustomTaste by remember { mutableStateOf(false) }
     var customTasteInput by remember { mutableStateOf("") }
     val chipColors = listOf(RpMustard, RpMint, RpPeach)
@@ -513,7 +516,7 @@ internal fun HomeScreen(
                                     item.on || editMode -> RpInk
                                     else -> RpOffText
                                 }
-                                val showCheck = item.on && !editMode
+                                val showCheck = item.on
                                 Box(
                                     Modifier
                                         .clip(shape)
@@ -545,8 +548,13 @@ internal fun HomeScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         if (showCheck) {
-                                            RpIcon(RpIconKind.Check, RpInk, 15.dp)
-                                        } else if (restricted && !editMode) {
+                                            // Same slot in edit mode (empty unless selected) so chips never reflow.
+                                            if (editMode && !isSelectedForDelete) {
+                                                Spacer(Modifier.size(15.dp))
+                                            } else {
+                                                RpIcon(RpIconKind.Check, if (editMode) Color.White else RpInk, 15.dp)
+                                            }
+                                        } else if (restricted) {
                                             Text("🚫", fontSize = 12.sp)
                                         }
                                         Text(
@@ -559,15 +567,16 @@ internal fun HomeScreen(
                                 }
                             }
                         }
-                        if (editMode && selectedForDelete.isNotEmpty()) {
+                        if (editMode) {
+                            // Always present in edit mode (greyed until something is selected) so nothing jumps.
                             Spacer(Modifier.height(14.dp))
                             Box(
                                 Modifier
                                     .fillMaxWidth()
                                     .height(46.dp)
                                     .clip(RoundedCornerShape(23.dp))
-                                    .background(RpTomato)
-                                    .clickable {
+                                    .background(if (selectedForDelete.isEmpty()) RpMuted else RpTomato)
+                                    .clickable(enabled = selectedForDelete.isNotEmpty()) {
                                         onRemoveMany(selectedForDelete)
                                         selectedForDelete = emptySet()
                                         editMode = false
@@ -1115,6 +1124,48 @@ internal fun HomeScreen(
                     ) {
                         Text("2", color = RpMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Text("20", color = RpMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // ---- COOK A SPECIFIC DISH (optional, collapsed by default): ignores the pantry
+                Spacer(Modifier.height(26.dp))
+                val dishShape = RoundedCornerShape(22.dp)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(dishShape)
+                        .border(1.5.dp, RpMuted, dishShape)
+                        .clickable { showDish = !showDish }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Cook a specific dish",
+                        color = RpInk,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(if (showDish) "▴" else "▾", color = RpMuted, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                if (showDish) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            SearchField(dishInput, { dishInput = it.take(80) }, "e.g. Chicken adobo")
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            Modifier
+                                .height(50.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (dishInput.isBlank() || isLoading) RpMuted else RpTomato)
+                                .clickable(enabled = dishInput.isNotBlank() && !isLoading) { onCookDish(dishInput) }
+                                .padding(horizontal = 20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Cook", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                        }
                     }
                 }
             }

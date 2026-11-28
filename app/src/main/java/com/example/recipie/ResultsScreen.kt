@@ -40,6 +40,7 @@ internal fun ResultsScreen(
     cartCount: Int,
     isLoading: Boolean,
     error: String?,
+    dishName: String?,
     onMore: () -> Unit,
     onToggleSave: (Recipe) -> Unit,
     onAddToCart: (Recipe) -> Unit,
@@ -79,7 +80,7 @@ internal fun ResultsScreen(
         ScreenHeader(onBack = onBack, savedCount = saved.size, onOpenSaved = onOpenSaved, cartCount = cartCount, onOpenCart = onOpenCart)
         Spacer(Modifier.height(22.dp))
         Text(
-            if (isLoading) currentLoadingText else if (recipes.isEmpty()) "No recipes found" else "Ideas for tonight",
+            if (isLoading) currentLoadingText else if (recipes.isEmpty()) "No recipes found" else if (dishName != null) "Let's cook" else "Ideas for tonight",
             color = RpInk,
             fontSize = 32.sp,
             lineHeight = 34.sp,
@@ -90,7 +91,7 @@ internal fun ResultsScreen(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            ingredients.joinToString(", "),
+            dishName ?: ingredients.joinToString(", "),
             color = RpMuted,
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
@@ -131,6 +132,7 @@ internal fun ResultsScreen(
                 when {
                     isLoading -> currentLoadingText
                     recipes.isEmpty() -> "Try again"
+                    dishName != null -> "Another version"
                     else -> "Generate more"
                 },
                 color = Color.White,
