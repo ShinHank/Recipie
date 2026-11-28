@@ -341,10 +341,10 @@ internal fun RecipeCard(
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (expanded) "Tap to collapse" else "Tap for ingredients and steps",
+                if (expanded) "▴ Hide" else "▾ Details",
                 color = sub,
                 fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
             val pillShape = RoundedCornerShape(16.dp)

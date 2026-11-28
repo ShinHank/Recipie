@@ -79,6 +79,7 @@ fun RecipeApp() {
     var maxIngredients by remember { mutableStateOf(store.loadMaxIngredients()) }
     var saved by remember { mutableStateOf(store.loadSavedRecipes()) }
     var selectedTastes by remember { mutableStateOf(store.loadTastes()) }
+    var customTastes by remember { mutableStateOf(store.loadCustomTastes()) }
     var difficulty by remember { mutableStateOf(store.loadDifficulty()) }
     var dietaryRestrictions by remember { mutableStateOf(store.loadRestrictions()) }
     var cart by remember { mutableStateOf(store.loadCart()) }
@@ -345,6 +346,29 @@ fun RecipeApp() {
         }
         selectedTastes = list
         store.saveTastes(list)
+    }
+
+    fun addCustomTaste(raw: String) {
+        val parts = raw.split(',', '\n').map { it.trim().replaceFirstChar { c -> c.uppercase() } }.filter { it.isNotEmpty() }
+        var custom = customTastes
+        var selected = selectedTastes
+        parts.forEach { name ->
+            val existing = (TASTE_OPTIONS + custom).firstOrNull { it.equals(name, ignoreCase = true) }
+            val finalName = existing ?: name
+            if (existing == null) custom = custom + name
+            if (finalName !in selected) selected = selected + finalName
+        }
+        customTastes = custom
+        selectedTastes = selected
+        store.saveCustomTastes(custom)
+        store.saveTastes(selected)
+    }
+
+    fun removeCustomTaste(name: String) {
+        customTastes = customTastes.filterNot { it == name }
+        selectedTastes = selectedTastes.filterNot { it == name }
+        store.saveCustomTastes(customTastes)
+        store.saveTastes(selectedTastes)
     }
 
     fun addCustomCuisine(raw: String) {
@@ -659,6 +683,9 @@ fun RecipeApp() {
                 onMaxIngredientsChange = { setMaxIngredients(it) },
                 selectedTastes = selectedTastes,
                 onToggleTaste = { toggleTaste(it) },
+                customTastes = customTastes,
+                onAddTaste = { addCustomTaste(it) },
+                onRemoveTaste = { removeCustomTaste(it) },
                 difficulty = difficulty,
                 onDifficulty = { setDifficulty(it) },
                 dietaryRestrictions = dietaryRestrictions,

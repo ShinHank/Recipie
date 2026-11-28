@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 
 @Composable
 internal fun CartScreen(
@@ -66,15 +67,16 @@ internal fun CartScreen(
         Text(
             "Shopping Cart",
             color = RpInk,
-            fontSize = 38.sp,
-            lineHeight = 38.sp,
-            letterSpacing = (-1.5).sp,
-            fontWeight = FontWeight.ExtraBold
+            fontSize = 34.sp,
+            lineHeight = 36.sp,
+            letterSpacing = (-1.2).sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            if (unboughtCount == 0 && boughtCount == 0) "Your shopping list is empty"
-            else "$unboughtCount item${if (unboughtCount == 1) "" else "s"} left to buy · $boughtCount bought",
+            if (unboughtCount == 0 && boughtCount == 0) "Nothing to buy"
+            else "$unboughtCount to buy · $boughtCount bought",
             color = RpMuted,
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium
@@ -90,13 +92,14 @@ internal fun CartScreen(
                 .padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.weight(1f)) {
+            Box(Modifier.weight(1f).padding(end = 8.dp), contentAlignment = Alignment.CenterStart) {
                 if (input.isEmpty()) {
                     Text(
-                        "Add item to cart...",
+                        "Add item",
                         color = RpMuted,
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
                     )
                 }
                 BasicTextField(
@@ -137,7 +140,7 @@ internal fun CartScreen(
 
         if (cart.isEmpty()) {
             Text(
-                "No items in your cart. Tap \"Add missing to Cart\" on any recipe or type items above.",
+                "Your cart is empty.",
                 color = RpMuted,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium
@@ -153,7 +156,7 @@ internal fun CartScreen(
                         .background(if (item.bought) RpMint else Color.White)
                         .border(1.5.dp, if (item.bought) RpInk else RpOffBorder, shape)
                         .clickable { onToggleBought(item) }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -168,36 +171,31 @@ internal fun CartScreen(
                             RpIcon(RpIconKind.Check, Color.White, 14.dp)
                         }
                     }
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                         Text(
                             item.name,
                             color = RpInk,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.ExtraBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                             textDecoration = if (item.bought) TextDecoration.LineThrough else TextDecoration.None
                         )
-                        if (item.recipeTitle.isNotBlank()) {
+                        if (item.recipeTitle.isNotBlank() && item.recipeTitle != "Custom") {
                             Text(
-                                "For: ${item.recipeTitle}",
+                                item.recipeTitle,
                                 color = RpMuted,
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                    if (item.bought) {
-                        Text(
-                            "In Kitchen ✓",
-                            color = RpInk,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(end = 8.dp)
-                        )
-                    }
                     Box(
                         Modifier
-                            .size(32.dp)
+                            .size(40.dp)
                             .clickable { onRemoveItem(item) },
                         contentAlignment = Alignment.Center
                     ) {

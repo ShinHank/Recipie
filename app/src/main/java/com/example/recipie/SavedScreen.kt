@@ -1,6 +1,15 @@
 package com.example.recipie
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -41,6 +50,10 @@ internal fun SavedScreen(
     val tileColors = listOf(RpMustard, RpMint, RpPeach)
     var query by remember { mutableStateOf("") }
     var cuisineFilter by remember { mutableStateOf<String?>(null) }
+    var difficultyFilter by remember { mutableStateOf<String?>(null) }
+    var timeFilter by remember { mutableStateOf<Int?>(null) }
+    var readyOnly by remember { mutableStateOf(false) }
+    var showFilters by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Recipe?>(null) }
 
     pendingDelete?.let { target ->
@@ -61,9 +74,14 @@ internal fun SavedScreen(
     val cuisinesPresent = saved.map { it.cuisine }.filter { it != "Any" }.distinct()
     // If the filtered cuisine's last recipe was deleted, fall back to showing everything.
     val activeFilter = cuisineFilter?.takeIf { it in cuisinesPresent }
+    val difficultiesPresent = listOf("Easy", "Medium", "Hard").filter { d -> saved.any { it.difficulty.equals(d, true) } }
+    val activeCount = listOf(activeFilter != null, difficultyFilter != null, timeFilter != null, readyOnly).count { it }
     val q = query.trim()
     val filtered = saved.filter { r ->
         (activeFilter == null || r.cuisine == activeFilter) &&
+                (difficultyFilter == null || r.difficulty.equals(difficultyFilter, true)) &&
+                (timeFilter == null || (minutesOf(r.time) ?: Int.MAX_VALUE) <= timeFilter!!) &&
+                (!readyOnly || r.ingredients.all { isIngredientAvailable(it, activeKitchen) }) &&
                 (q.isEmpty() ||
                         r.title.contains(q, ignoreCase = true) ||
                         r.cuisine.contains(q, ignoreCase = true) ||
@@ -90,30 +108,104 @@ internal fun SavedScreen(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "${saved.size} ${if (saved.size == 1) "recipe" else "recipes"} in your cookbook",
+            if (filtered.size != saved.size) "${filtered.size} of ${saved.size} recipes" else "${saved.size} ${if (saved.size == 1) "recipe" else "recipes"}",
             color = RpMuted,
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium
         )
         Spacer(Modifier.height(16.dp))
-        SearchField(query, { query = it }, "Search title, cuisine or ingredient")
-        if (cuisinesPresent.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                SearchField(query, { query = it }, "Search saved recipes")
+            }
+            Spacer(Modifier.width(8.dp))
+            val fShape = RoundedCornerShape(18.dp)
+            Box(
+                Modifier
+                    .height(50.dp)
+                    .clip(fShape)
+                    .background(if (showFilters || activeCount > 0) RpMustard else Color.White)
+                    .border(2.dp, RpInk, fShape)
+                    .clickable { showFilters = !showFilters }
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    if (activeCount > 0) "Filter · $activeCount" else "Filter",
+                    color = RpInk,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+            }
+        }
+        if (showFilters) {
+            Spacer(Modifier.height(16.dp))
+            if (cuisinesPresent.isNotEmpty()) {
+                SectionLabel("CUISINE")
+                Spacer(Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CuisineChip("All", activeFilter == null, { cuisineFilter = null })
+                    cuisinesPresent.forEach { c ->
+                        CuisineChip(c, activeFilter == c, { cuisineFilter = if (activeFilter == c) null else c })
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+            if (difficultiesPresent.isNotEmpty()) {
+                SectionLabel("DIFFICULTY")
+                Spacer(Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CuisineChip("Any", difficultyFilter == null, { difficultyFilter = null })
+                    difficultiesPresent.forEach { d ->
+                        CuisineChip(d, difficultyFilter == d, { difficultyFilter = if (difficultyFilter == d) null else d })
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+            SectionLabel("TIME")
+            Spacer(Modifier.height(8.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                CuisineChip("All", activeFilter == null, { cuisineFilter = null })
-                cuisinesPresent.forEach { c ->
-                    CuisineChip(c, activeFilter == c, { cuisineFilter = c })
+                CuisineChip("Any", timeFilter == null, { timeFilter = null })
+                listOf(15, 30, 60).forEach { m ->
+                    CuisineChip("≤ $m min", timeFilter == m, { timeFilter = if (timeFilter == m) null else m })
                 }
             }
-        }
-        Spacer(Modifier.height(8.dp))
-        if (filtered.isEmpty()) {
             Spacer(Modifier.height(16.dp))
+            SectionLabel("KITCHEN")
+            Spacer(Modifier.height(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CuisineChip("Can make now", readyOnly, { readyOnly = !readyOnly })
+            }
+            if (activeCount > 0) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Clear filters",
+                    color = RpTomato,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .clickable {
+                            cuisineFilter = null; difficultyFilter = null; timeFilter = null; readyOnly = false
+                        }
+                        .padding(vertical = 6.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        if (filtered.isEmpty()) {
+            Spacer(Modifier.height(12.dp))
             Text(
-                if (saved.isEmpty()) "Nothing saved yet. Tap Save on a recipe to keep it here."
+                if (saved.isEmpty()) "Nothing saved yet."
                 else "No saved recipes match.",
                 color = RpMuted,
                 fontSize = 14.sp,

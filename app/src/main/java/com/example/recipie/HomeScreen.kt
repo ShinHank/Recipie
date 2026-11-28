@@ -85,6 +85,9 @@ internal fun HomeScreen(
     onMaxIngredientsChange: (Int) -> Unit,
     selectedTastes: List<String>,
     onToggleTaste: (String) -> Unit,
+    customTastes: List<String>,
+    onAddTaste: (String) -> Unit,
+    onRemoveTaste: (String) -> Unit,
     difficulty: String,
     onDifficulty: (String) -> Unit,
     dietaryRestrictions: List<DietaryItem>,
@@ -117,6 +120,8 @@ internal fun HomeScreen(
 
     var showCustom by remember { mutableStateOf(false) }
     var customInput by remember { mutableStateOf("") }
+    var showCustomTaste by remember { mutableStateOf(false) }
+    var customTasteInput by remember { mutableStateOf("") }
     val chipColors = listOf(RpMustard, RpMint, RpPeach)
 
     var bottomBarHeightPx by remember { mutableStateOf(0) }
@@ -135,7 +140,7 @@ internal fun HomeScreen(
                     .fillMaxWidth()
                     .background(RpTomato, RoundedCornerShape(bottomStart = 40.dp, bottomEnd = 40.dp))
                     .statusBarsPadding()
-                    .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 44.dp)
+                    .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 44.dp)
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -424,7 +429,7 @@ internal fun HomeScreen(
                 Spacer(Modifier.height(10.dp))
                 if (pantry.isEmpty()) {
                     Text(
-                        "Nothing yet. Add a few ingredients — they stay here until you remove them.",
+                        "No ingredients yet.",
                         color = RpMuted,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
@@ -532,14 +537,7 @@ internal fun HomeScreen(
                 // ---- DIETARY RESTRICTIONS
                 Spacer(Modifier.height(26.dp))
                 SectionLabel("DIETARY RESTRICTIONS")
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Switch ON any food items or allergens to strictly exclude them from your recipes",
-                    color = RpMuted,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -552,7 +550,7 @@ internal fun HomeScreen(
                     Box(Modifier.weight(1f)) {
                         if (restrictionInput.isEmpty()) {
                             Text(
-                                "Add restriction (e.g. Pork, Peanuts, Beef)",
+                                "Add restriction",
                                 color = RpMuted,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium
@@ -675,7 +673,7 @@ internal fun HomeScreen(
 
                 if (dietaryRestrictions.isEmpty()) {
                     Text(
-                        "No restrictions added yet. Add items above to strictly exclude them.",
+                        "No restrictions yet.",
                         color = RpMuted,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
@@ -851,7 +849,7 @@ internal fun HomeScreen(
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
-                            SearchField(customInput, { customInput = it }, "e.g. Filipino, Peruvian, Ethiopian")
+                            SearchField(customInput, { customInput = it }, "Add your own cuisine")
                         }
                         Spacer(Modifier.width(8.dp))
                         Box(
@@ -875,7 +873,7 @@ internal fun HomeScreen(
                 // ---- COOKING DIFFICULTY
                 Spacer(Modifier.height(26.dp))
                 SectionLabel("COOKING DIFFICULTY")
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -909,33 +907,33 @@ internal fun HomeScreen(
                 // ---- TASTE PREFERENCE (Sweet, Salty, Sour, Bitter, Umami, Spicy)
                 Spacer(Modifier.height(26.dp))
                 SectionLabel("TASTE PREFERENCE")
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Pick any combination (e.g. Sweet + Sour for Sweet & Sour)",
-                    color = RpMuted,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TASTE_OPTIONS.forEach { taste ->
+                    (TASTE_OPTIONS + customTastes).forEach { taste ->
                         val selected = selectedTastes.contains(taste)
+                        val isCustomTaste = customTastes.contains(taste)
                         val shape = RoundedCornerShape(22.dp)
                         val bg = if (selected) RpMustard else Color.White
                         val borderColor = if (selected) RpInk else RpOffBorder
-                        val textColor = RpInk
-                        Box(
+                        Row(
                             Modifier
                                 .clip(shape)
                                 .background(bg)
-                                .border(1.5.dp, borderColor, shape)
-                                .clickable { onToggleTaste(taste) }
-                                .padding(horizontal = 14.dp, vertical = 9.dp)
+                                .border(1.5.dp, borderColor, shape),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
+                                Modifier
+                                    .clickable { onToggleTaste(taste) }
+                                    .padding(
+                                        start = 14.dp,
+                                        end = if (isCustomTaste) 6.dp else 14.dp,
+                                        top = 9.dp,
+                                        bottom = 9.dp
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -944,11 +942,58 @@ internal fun HomeScreen(
                                 }
                                 Text(
                                     taste,
-                                    color = textColor,
+                                    color = RpInk,
                                     fontSize = 14.sp,
                                     fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold
                                 )
                             }
+                            if (isCustomTaste) {
+                                Box(
+                                    Modifier
+                                        .clickable { onRemoveTaste(taste) }
+                                        .padding(start = 4.dp, end = 12.dp, top = 9.dp, bottom = 9.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    RpIcon(RpIconKind.Close, RpMuted, 14.dp)
+                                }
+                            }
+                        }
+                    }
+                    val ownShape = RoundedCornerShape(22.dp)
+                    Box(
+                        Modifier
+                            .clip(ownShape)
+                            .background(if (showCustomTaste) RpMustard else Color.Transparent)
+                            .border(1.5.dp, if (showCustomTaste) RpInk else RpMuted, ownShape)
+                            .clickable { showCustomTaste = !showCustomTaste }
+                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                    ) {
+                        Text("+ Your own", color = RpInk, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+                if (showCustomTaste) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            SearchField(customTasteInput, { customTasteInput = it }, "Add your own taste")
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            Modifier
+                                .height(50.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(RpInk)
+                                .clickable {
+                                    if (customTasteInput.isNotBlank()) {
+                                        onAddTaste(customTasteInput)
+                                        customTasteInput = ""
+                                        showCustomTaste = false
+                                    }
+                                }
+                                .padding(horizontal = 20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Add", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                         }
                     }
                 }
@@ -956,7 +1001,7 @@ internal fun HomeScreen(
                 // ---- MAX INGREDIENTS
                 Spacer(Modifier.height(26.dp))
                 SectionLabel("MAX INGREDIENTS")
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 Column(
                     Modifier
                         .fillMaxWidth()

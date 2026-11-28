@@ -102,6 +102,15 @@ class Store(context: Context) {
         prefs.edit().putString("selected_tastes", JSONArray(list).toString()).apply()
     }
 
+    fun loadCustomTastes(): List<String> = runCatching {
+        val arr = JSONArray(prefs.getString("custom_tastes", "[]"))
+        (0 until arr.length()).map { arr.getString(it) }
+    }.getOrDefault(emptyList())
+
+    fun saveCustomTastes(list: List<String>) {
+        prefs.edit().putString("custom_tastes", JSONArray(list).toString()).apply()
+    }
+
     fun loadDifficulty(): String = prefs.getString("selected_difficulty", "Any") ?: "Any"
 
     fun saveDifficulty(diff: String) {
