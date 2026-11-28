@@ -60,6 +60,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.ContentScale
@@ -257,7 +259,7 @@ class Store(context: Context) {
 /** Daily-quota block is remembered under this id. Bump it to reset a stored block after switching Firebase projects. */
 private const val AI_BLOCK_ID = 1
 
-private enum class Screen { Home, Results, Saved, Community }
+private enum class Screen { Home, Results, Saved, Community, Account }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -297,6 +299,17 @@ fun RecipeApp() {
 
     val active = pantry.filter { it.on }.map { it.name }
 
+    LaunchedEffect(Unit) {
+        // Signed-in users get their "shared" marks back from the server (also after a reinstall).
+        if (CommunityRepo.email() != null) {
+            runCatching {
+                val mine = CommunityRepo.fetchMine()
+                sharedMap = mine.associate { it.recipe.key to it.id }
+                store.saveShared(sharedMap)
+            }
+        }
+    }
+
     // ---- Community (Firestore)
     var community by remember { mutableStateOf<List<SharedRecipe>>(emptyList()) }
     var communityLoading by remember { mutableStateOf(false) }
@@ -308,6 +321,14 @@ fun RecipeApp() {
     var authorName by remember { mutableStateOf(store.loadAuthorName()) }
     var pendingShare by remember { mutableStateOf<Recipe?>(null) }
     var nameInput by remember { mutableStateOf("") }
+
+    // ---- Account (email + password)
+    var accountEmail by remember { mutableStateOf(CommunityRepo.email()) }
+    var authBusy by remember { mutableStateOf(false) }
+    var authError by remember { mutableStateOf<String?>(null) }
+    var authInfo by remember { mutableStateOf<String?>(null) }
+    var accountReturn by remember { mutableStateOf(Screen.Home) }
+    var shareAfterAuth by remember { mutableStateOf<Recipe?>(null) }
 
     fun toast(msg: String) = android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
 
@@ -345,8 +366,17 @@ fun RecipeApp() {
     }
 
     fun shareRecipe(recipe: Recipe) {
+        if (accountEmail == null) {
+            toast("Sign in to share recipes")
+            shareAfterAuth = recipe
+            authError = null
+            authInfo = null
+            accountReturn = screen
+            screen = Screen.Account
+            return
+        }
         if (authorName.isBlank()) {
-            nameInput = ""
+            nameInput = accountEmail?.substringBefore('@').orEmpty().take(30)
             pendingShare = recipe
         } else {
             publish(recipe, authorName)
@@ -422,6 +452,72 @@ fun RecipeApp() {
         customCuisines = customCuisines.filterNot { it == name }
         store.saveCustomCuisines(customCuisines)
         if (cuisine == name) cuisine = "Any"
+    }
+
+    fun syncMine() {
+        scope.launch {
+            runCatching {
+                val mine = CommunityRepo.fetchMine()
+                sharedMap = mine.associate { it.recipe.key to it.id }
+                store.saveShared(sharedMap)
+            }
+        }
+    }
+
+    fun submitAuth(email: String, password: String, create: Boolean) {
+        if (email.isBlank() || password.isBlank()) {
+            authError = "Enter your email and password."
+            return
+        }
+        authBusy = true
+        authError = null
+        authInfo = null
+        scope.launch {
+            try {
+                if (create) CommunityRepo.register(email, password) else CommunityRepo.signIn(email, password)
+                accountEmail = CommunityRepo.email()
+                myUid = CommunityRepo.uid()
+                syncMine()
+                toast(if (create) "Account created" else "Signed in")
+                screen = accountReturn
+                shareAfterAuth?.let { shareAfterAuth = null; shareRecipe(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                authError = CommunityRepo.message(e)
+            } finally {
+                authBusy = false
+            }
+        }
+    }
+
+    fun resetPassword(email: String) {
+        if (email.isBlank()) {
+            authError = "Type your email first."
+            return
+        }
+        scope.launch {
+            try {
+                CommunityRepo.resetPassword(email)
+                authError = null
+                authInfo = "Password reset email sent. Check your inbox."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                authError = CommunityRepo.message(e)
+            }
+        }
+    }
+
+    fun signOut() {
+        CommunityRepo.signOut()
+        accountEmail = null
+        myUid = null
+        sharedMap = emptyMap()
+        store.saveShared(sharedMap)
+        community = emptyList()
+        authError = null
+        authInfo = null
     }
 
     fun toggleSave(recipe: Recipe) {
@@ -527,6 +623,10 @@ fun RecipeApp() {
     BackHandler(enabled = screen != Screen.Home) {
         when (screen) {
             Screen.Saved -> screen = savedReturn
+            Screen.Account -> {
+                shareAfterAuth = null
+                screen = accountReturn
+            }
             Screen.Community -> {
                 communityJob?.cancel()
                 communityLoading = false
@@ -588,6 +688,19 @@ fun RecipeApp() {
                 onDelete = { toggleSave(it) },
                 onBack = { screen = savedReturn }
             )
+            Screen.Account -> AccountScreen(
+                email = accountEmail,
+                busy = authBusy,
+                error = authError,
+                info = authInfo,
+                onSubmit = { e, p, create -> submitAuth(e, p, create) },
+                onReset = { resetPassword(it) },
+                onSignOut = { signOut() },
+                onBack = {
+                    shareAfterAuth = null
+                    screen = accountReturn
+                }
+            )
             Screen.Community -> CommunityScreen(
                 items = community,
                 myUid = myUid,
@@ -598,6 +711,13 @@ fun RecipeApp() {
                 sort = communitySort,
                 onSort = { communitySort = it; loadCommunity(it) },
                 onRefresh = { loadCommunity() },
+                signedIn = accountEmail != null,
+                onAccount = {
+                    authError = null
+                    authInfo = null
+                    accountReturn = Screen.Community
+                    screen = Screen.Account
+                },
                 onSave = { saveFromCommunity(it) },
                 onUnshare = { unshareById(it.id) },
                 onBack = {
@@ -1810,7 +1930,7 @@ internal fun minutesOf(time: String): Int? {
     return Regex("\\d+").find(time)?.value?.toIntOrNull()
 }
 
-private enum class RpIconKind { Search, Tune, Edit, Bookmark, Check, ArrowRight, Close }
+private enum class RpIconKind { Search, Tune, Bookmark, Check, ArrowRight, Close }
 
 @Composable
 private fun RpIcon(kind: RpIconKind, color: Color, size: Dp = 20.dp, modifier: Modifier = Modifier) {
@@ -1831,18 +1951,6 @@ private fun RpIcon(kind: RpIconKind, color: Color, size: Dp = 20.dp, modifier: M
                     drawCircle(color = RpCream, radius = 2.6f, center = Offset(knobX, y))
                     drawCircle(color = color, radius = 2.6f, center = Offset(knobX, y), style = stroke)
                 }
-            }
-            RpIconKind.Edit -> {
-                val path = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(4f, 20f)
-                    lineTo(4f, 16f)
-                    lineTo(15f, 5f)
-                    lineTo(19f, 9f)
-                    lineTo(8f, 20f)
-                    close()
-                }
-                drawPath(path = path, color = color, style = stroke)
-                drawLine(color = color, start = Offset(12.5f, 7.5f), end = Offset(16.5f, 11.5f), strokeWidth = stroke.width, cap = stroke.cap)
             }
             RpIconKind.Bookmark -> {
                 val path = androidx.compose.ui.graphics.Path().apply {
@@ -1892,6 +2000,8 @@ private fun CommunityScreen(
     sort: CommunityRepo.Sort,
     onSort: (CommunityRepo.Sort) -> Unit,
     onRefresh: () -> Unit,
+    signedIn: Boolean,
+    onAccount: () -> Unit,
     onSave: (SharedRecipe) -> Unit,
     onUnshare: (SharedRecipe) -> Unit,
     onBack: () -> Unit
@@ -1973,6 +2083,7 @@ private fun CommunityScreen(
                 { showFilters = !showFilters }
             )
             CuisineChip("Refresh", false, onRefresh)
+            CuisineChip(if (signedIn) "Account" else "Sign in", false, onAccount)
         }
 
         if (showFilters) {
@@ -2077,6 +2188,152 @@ private fun CommunityScreen(
                 onSecondary = { onUnshare(item) },
                 byline = "${if (mine) "You" else item.authorName} · ${item.saves} ${if (item.saves == 1L) "save" else "saves"}"
             )
+        }
+    }
+}
+
+
+@Composable
+private fun AuthField(value: String, onChange: (String) -> Unit, placeholder: String, password: Boolean = false) {
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color.White)
+            .border(2.dp, RpInk, shape)
+            .padding(horizontal = 16.dp, vertical = 13.dp)
+    ) {
+        if (value.isEmpty()) {
+            Text(placeholder, color = RpMuted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onChange,
+            singleLine = true,
+            textStyle = TextStyle(color = RpInk, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+            cursorBrush = SolidColor(RpInk),
+            visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = if (password) KeyboardType.Password else KeyboardType.Email,
+                imeAction = if (password) ImeAction.Done else ImeAction.Next
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AccountScreen(
+    email: String?,
+    busy: Boolean,
+    error: String?,
+    info: String?,
+    onSubmit: (String, String, Boolean) -> Unit,
+    onReset: (String) -> Unit,
+    onSignOut: () -> Unit,
+    onBack: () -> Unit
+) {
+    var mail by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }
+    var create by remember { mutableStateOf(false) }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp)
+    ) {
+        ScreenHeader(onBack = onBack)
+        Spacer(Modifier.height(22.dp))
+        Text(
+            "Account",
+            color = RpInk,
+            fontSize = 38.sp,
+            lineHeight = 38.sp,
+            letterSpacing = (-1.5).sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+        Spacer(Modifier.height(6.dp))
+        if (email != null) {
+            Text("Signed in as $email", color = RpMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Recipes you share are tied to this account, so you can unshare them from any device.",
+                color = RpMuted,
+                fontSize = 13.sp
+            )
+            Spacer(Modifier.height(24.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(RpInk)
+                    .clickable { onSignOut() },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Sign out", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        } else {
+            Text(
+                "You need an account to share recipes. Browsing and saving work without one.",
+                color = RpMuted,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(Modifier.height(16.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CuisineChip("Sign in", !create, { create = false })
+                CuisineChip("Create account", create, { create = true })
+            }
+            Spacer(Modifier.height(16.dp))
+            AuthField(mail, { mail = it.trim() }, "Email")
+            Spacer(Modifier.height(10.dp))
+            AuthField(pass, { pass = it }, "Password (6+ characters)", password = true)
+            Spacer(Modifier.height(16.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(if (busy) RpMuted else RpInk)
+                    .clickable(enabled = !busy) { onSubmit(mail, pass, create) },
+                contentAlignment = Alignment.Center
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = Color.White)
+                } else {
+                    Text(
+                        if (create) "Create account" else "Sign in",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+            if (!create) {
+                Text(
+                    "Forgot password?",
+                    color = RpInk,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .padding(top = 12.dp)
+                        .clickable { onReset(mail) }
+                )
+            }
+        }
+        error?.let {
+            Spacer(Modifier.height(14.dp))
+            Text(it, color = RpTomato, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
+        info?.let {
+            Spacer(Modifier.height(14.dp))
+            Text(it, color = RpInk, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
     }
 }

@@ -3,7 +3,14 @@ package com.example.recipie
 import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.auth.EmailAuthProvider
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
@@ -46,6 +53,29 @@ object CommunityRepo {
         return auth.signInAnonymously().await().user?.uid ?: error("Sign-in failed")
     }
 
+    /** Email of the signed-in account, or null when browsing anonymously / signed out. */
+    fun email(): String? = auth.currentUser?.takeIf { !it.isAnonymous }?.email
+
+    suspend fun signIn(email: String, password: String) {
+        auth.signInWithEmailAndPassword(email.trim(), password).await()
+    }
+
+    /** Creates an account. If the user is browsing anonymously, the account is attached to it so nothing is lost. */
+    suspend fun register(email: String, password: String) {
+        val user = auth.currentUser
+        if (user != null && user.isAnonymous) {
+            user.linkWithCredential(EmailAuthProvider.getCredential(email.trim(), password)).await()
+        } else {
+            auth.createUserWithEmailAndPassword(email.trim(), password).await()
+        }
+    }
+
+    suspend fun resetPassword(email: String) {
+        auth.sendPasswordResetEmail(email.trim()).await()
+    }
+
+    fun signOut() = auth.signOut()
+
     /** Publishes [recipe]. Returns the document id (needed later to unshare). */
     suspend fun publish(recipe: Recipe, authorName: String): String {
         val uid = uid()
@@ -78,30 +108,39 @@ object CommunityRepo {
             .orderBy(field, Query.Direction.DESCENDING)
             .limit(FETCH_LIMIT)
             .get().await()
-        return snap.documents.mapNotNull { d ->
-            val title = d.getString("title") ?: return@mapNotNull null
-            @Suppress("UNCHECKED_CAST")
-            val ingredients = (d.get("ingredients") as? List<String>).orEmpty()
-            @Suppress("UNCHECKED_CAST")
-            val steps = (d.get("steps") as? List<String>).orEmpty()
-            if (ingredients.isEmpty()) return@mapNotNull null
-            SharedRecipe(
-                id = d.id,
-                recipe = Recipe(
-                    title = title,
-                    time = d.getString("time") ?: "Time not specified",
-                    difficulty = d.getString("difficulty") ?: "Easy",
-                    ingredients = ingredients,
-                    steps = steps,
-                    cuisine = d.getString("cuisine") ?: "Any"
-                ),
-                authorId = d.getString("authorId").orEmpty(),
-                authorName = d.getString("authorName")?.ifBlank { null } ?: "Anonymous cook",
-                createdAt = d.getTimestamp("createdAt")?.toDate()?.time ?: 0L,
-                saves = d.getLong("saves") ?: 0L,
-                minutes = d.getLong("minutes")?.toInt()
-            )
-        }
+        return snap.documents.mapNotNull { parse(it) }
+    }
+
+    /** Recipes shared by the signed-in account (one equality filter, so no index needed). */
+    suspend fun fetchMine(): List<SharedRecipe> {
+        val uid = uid()
+        return db.collection(COLLECTION).whereEqualTo("authorId", uid).get().await()
+            .documents.mapNotNull { parse(it) }
+    }
+
+    private fun parse(d: DocumentSnapshot): SharedRecipe? {
+        val title = d.getString("title") ?: return null
+        @Suppress("UNCHECKED_CAST")
+        val ingredients = (d.get("ingredients") as? List<String>).orEmpty()
+        @Suppress("UNCHECKED_CAST")
+        val steps = (d.get("steps") as? List<String>).orEmpty()
+        if (ingredients.isEmpty()) return null
+        return SharedRecipe(
+            id = d.id,
+            recipe = Recipe(
+                title = title,
+                time = d.getString("time") ?: "Time not specified",
+                difficulty = d.getString("difficulty") ?: "Easy",
+                ingredients = ingredients,
+                steps = steps,
+                cuisine = d.getString("cuisine") ?: "Any"
+            ),
+            authorId = d.getString("authorId").orEmpty(),
+            authorName = d.getString("authorName")?.ifBlank { null } ?: "Anonymous cook",
+            createdAt = d.getTimestamp("createdAt")?.toDate()?.time ?: 0L,
+            saves = d.getLong("saves") ?: 0L,
+            minutes = d.getLong("minutes")?.toInt()
+        )
     }
 
     /** +1 to the public "saves" counter. Rules only allow exactly this change from non-owners. */
@@ -112,6 +151,12 @@ object CommunityRepo {
     /** Short message for the UI. */
     fun message(e: Throwable): String = when {
         e is FirebaseNetworkException -> "No connection. Check your internet and try again."
+        e is FirebaseAuthInvalidCredentialsException -> "Wrong email or password, or the email isn't valid."
+        e is FirebaseAuthInvalidUserException -> "No account found for that email."
+        e is FirebaseAuthUserCollisionException -> "That email already has an account. Use Sign in instead."
+        e is FirebaseAuthWeakPasswordException -> "Password is too weak. Use at least 6 characters."
+        e is FirebaseAuthException && e.errorCode == "ERROR_OPERATION_NOT_ALLOWED" ->
+            "Email/Password sign-in isn't enabled in the Firebase console."
         e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ->
             "Not allowed. Check Firestore rules, App Check, and that Anonymous sign-in is enabled."
         e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.UNAVAILABLE ->
