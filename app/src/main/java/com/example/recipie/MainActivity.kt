@@ -36,11 +36,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.Locale
+import com.google.firebase.Firebase
 
 /** Daily-quota block is remembered under this id. Bump it to reset a stored block after switching Firebase projects. */
 private const val AI_BLOCK_ID = 1
 
-private enum class Screen { Home, Results, Saved, Community, Account }
+private enum class Screen { Home, Results, Saved, Cart, Community, Account }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,8 +69,8 @@ fun RecipeApp() {
     var recipes by remember { mutableStateOf(lastBatch.second) }
     var lastSig by remember { mutableStateOf(lastBatch.first) }
     var blockedUntil by remember { mutableStateOf(store.loadBlockedUntil(AI_BLOCK_ID)) }
-    var screen by remember { mutableStateOf(Screen.Home) }
-    var savedReturn by remember { mutableStateOf(Screen.Home) }
+    var screenStack by remember { mutableStateOf(listOf(Screen.Home)) }
+    val screen = screenStack.last()
     var isLoading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
@@ -77,8 +78,13 @@ fun RecipeApp() {
     var customCuisines by remember { mutableStateOf(store.loadCustomCuisines()) }
     var maxIngredients by remember { mutableStateOf(store.loadMaxIngredients()) }
     var saved by remember { mutableStateOf(store.loadSavedRecipes()) }
+    var selectedTastes by remember { mutableStateOf(store.loadTastes()) }
+    var difficulty by remember { mutableStateOf(store.loadDifficulty()) }
+    var dietaryRestrictions by remember { mutableStateOf(store.loadRestrictions()) }
+    var cart by remember { mutableStateOf(store.loadCart()) }
 
     val active = pantry.filter { it.on }.map { it.name }
+    val activeRestrictions = dietaryRestrictions.filter { it.on }.map { it.name }
 
     // ---- Community (Firestore)
     var community by remember { mutableStateOf<List<SharedRecipe>>(emptyList()) }
@@ -97,8 +103,28 @@ fun RecipeApp() {
     var authBusy by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
     var authInfo by remember { mutableStateOf<String?>(null) }
-    var accountReturn by remember { mutableStateOf(Screen.Home) }
     var shareAfterAuth by remember { mutableStateOf<Recipe?>(null) }
+
+    fun navigateTo(next: Screen) {
+        if (screenStack.last() != next) screenStack = screenStack + next
+    }
+
+    fun popBack() {
+        if (screenStack.size <= 1) return
+        when (screenStack.last()) {
+            Screen.Results -> {
+                job?.cancel()
+                isLoading = false
+            }
+            Screen.Community -> {
+                communityJob?.cancel()
+                communityLoading = false
+            }
+            Screen.Account -> shareAfterAuth = null
+            else -> Unit
+        }
+        screenStack = screenStack.dropLast(1)
+    }
 
     fun toast(msg: String) = android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
 
@@ -141,8 +167,7 @@ fun RecipeApp() {
             shareAfterAuth = recipe
             authError = null
             authInfo = null
-            accountReturn = screen
-            screen = Screen.Account
+            navigateTo(Screen.Account)
             return
         }
         if (authorName.isBlank()) {
@@ -181,29 +206,146 @@ fun RecipeApp() {
     }
 
     fun addIngredients(raw: String) {
-        val parts = raw.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+        val parts = raw.split(',', '\n')
+            .map { cleanIngredientName(it) }
+            .filter { it.isNotEmpty() }
         var list = pantry
+        var restrictedWarned = false
         parts.forEach { name ->
+            val restricted = isRestricted(name, activeRestrictions)
+            if (restricted) restrictedWarned = true
             val idx = list.indexOfFirst { it.name.equals(name, ignoreCase = true) }
             list = if (idx >= 0) {
-                list.mapIndexed { i, item -> if (i == idx) item.copy(on = true) else item }
+                list.mapIndexed { i, item -> if (i == idx) item.copy(on = !restricted) else item }
             } else {
-                list + PantryItem(name, on = true)
+                list + PantryItem(name, on = !restricted)
             }
         }
         if (parts.isNotEmpty()) updatePantry(list)
         input = ""
-        error = null
+        error = if (restrictedWarned) "Restricted ingredients were added, but kept OFF due to active Dietary Restrictions." else null
     }
 
-    fun toggleIngredient(name: String) =
+    fun toggleIngredient(name: String) {
+        val target = pantry.firstOrNull { it.name == name } ?: return
+        if (!target.on && isRestricted(name, activeRestrictions)) {
+            error = "\"$name\" cannot be turned ON because it is restricted under Dietary Restrictions."
+            return
+        }
+        error = null
         updatePantry(pantry.map { if (it.name == name) it.copy(on = !it.on) else it })
+    }
 
     fun removeIngredient(name: String) = updatePantry(pantry.filterNot { it.name == name })
 
     fun removeIngredients(names: Set<String>) = updatePantry(pantry.filterNot { it.name in names })
 
-    fun setAllIngredients(on: Boolean) = updatePantry(pantry.map { it.copy(on = on) })
+    fun setAllIngredients(on: Boolean) {
+        if (on) {
+            updatePantry(pantry.map { item ->
+                val restricted = isRestricted(item.name, activeRestrictions)
+                item.copy(on = !restricted)
+            })
+        } else {
+            updatePantry(pantry.map { it.copy(on = false) })
+        }
+    }
+
+    fun updateCart(list: List<CartItem>) {
+        cart = list
+        store.saveCart(list)
+    }
+
+    fun addToCart(recipe: Recipe) {
+        val missing = recipe.ingredients.filterNot { isIngredientAvailable(it, active) }
+        if (missing.isEmpty()) {
+            toast("All ingredients for \"${recipe.title}\" are already available!")
+            return
+        }
+        var newCart = cart
+        var addedCount = 0
+        missing.forEach { item ->
+            val existingIdx = newCart.indexOfFirst { it.name.equals(item, ignoreCase = true) }
+            if (existingIdx < 0) {
+                newCart = newCart + CartItem(name = item, bought = false, recipeTitle = recipe.title)
+                addedCount++
+            }
+        }
+        updateCart(newCart)
+        toast("Added $addedCount missing ${if (addedCount == 1) "ingredient" else "ingredients"} to Cart")
+    }
+
+    fun toggleCartItemBought(item: CartItem) {
+        val nowBought = !item.bought
+        val updatedCart = cart.map { if (it.name == item.name && it.recipeTitle == item.recipeTitle) it.copy(bought = nowBought) else it }
+        updateCart(updatedCart)
+
+        if (nowBought) {
+            addIngredients(item.name)
+        }
+    }
+
+    fun removeCartItem(item: CartItem) {
+        updateCart(cart.filterNot { it.name == item.name && it.recipeTitle == item.recipeTitle })
+    }
+
+    fun clearBoughtCartItems() {
+        updateCart(cart.filterNot { it.bought })
+    }
+
+    fun updateRestrictions(list: List<DietaryItem>) {
+        dietaryRestrictions = list
+        store.saveRestrictions(list)
+        val activeRestr = list.filter { it.on }.map { it.name }
+        val updatedPantry = pantry.map { item ->
+            if (item.on && isRestricted(item.name, activeRestr)) {
+                item.copy(on = false)
+            } else {
+                item
+            }
+        }
+        if (updatedPantry != pantry) {
+            updatePantry(updatedPantry)
+        }
+    }
+
+    fun addRestriction(raw: String) {
+        val parts = raw.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+        var list = dietaryRestrictions
+        parts.forEach { name ->
+            val idx = list.indexOfFirst { it.name.equals(name, ignoreCase = true) }
+            list = if (idx >= 0) {
+                list.mapIndexed { i, item -> if (i == idx) item.copy(on = true) else item }
+            } else {
+                list + DietaryItem(name, on = true)
+            }
+        }
+        if (parts.isNotEmpty()) updateRestrictions(list)
+    }
+
+    fun toggleRestriction(name: String) =
+        updateRestrictions(dietaryRestrictions.map { if (it.name == name) it.copy(on = !it.on) else it })
+
+    fun removeRestriction(name: String) = updateRestrictions(dietaryRestrictions.filterNot { it.name == name })
+
+    fun removeRestrictions(names: Set<String>) = updateRestrictions(dietaryRestrictions.filterNot { it.name in names })
+
+    fun setAllRestrictions(on: Boolean) = updateRestrictions(dietaryRestrictions.map { it.copy(on = on) })
+
+    fun setDifficulty(diff: String) {
+        difficulty = diff
+        store.saveDifficulty(diff)
+    }
+
+    fun toggleTaste(name: String) {
+        val list = if (selectedTastes.contains(name)) {
+            selectedTastes - name
+        } else {
+            selectedTastes + name
+        }
+        selectedTastes = list
+        store.saveTastes(list)
+    }
 
     fun addCustomCuisine(raw: String) {
         val name = raw.trim().replaceFirstChar { it.uppercase() }
@@ -249,8 +391,10 @@ fun RecipeApp() {
                 myUid = CommunityRepo.uid()
                 syncMine()
                 toast(if (create) "Account created" else "Signed in")
-                screen = accountReturn
-                shareAfterAuth?.let { shareAfterAuth = null; shareRecipe(it) }
+                val pending = shareAfterAuth
+                if (screenStack.last() == Screen.Account) popBack()
+                shareAfterAuth = null
+                pending?.let { shareRecipe(it) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -330,13 +474,15 @@ fun RecipeApp() {
             return
         }
         val chosenCuisine = cuisine
-        val sig = (chosenIngredients.sortedBy { it.lowercase(Locale.ROOT) }.joinToString(",") + "|" + chosenCuisine + "|" + maxIngredients)
+        val tastesSig = selectedTastes.sorted().joinToString("&")
+        val restrSig = activeRestrictions.sorted().joinToString(",")
+        val sig = (chosenIngredients.sortedBy { it.lowercase(Locale.ROOT) }.joinToString(",") + "|" + chosenCuisine + "|" + maxIngredients + "|" + difficulty + "|" + tastesSig + "|" + restrSig)
             .lowercase(Locale.ROOT)
 
         // Same ingredients + cuisine as the batch we already have: show it, spend no request.
         if (!more && recipes.isNotEmpty() && sig == lastSig) {
             error = null
-            screen = Screen.Results
+            navigateTo(Screen.Results)
             return
         }
         // Known to be over the daily limit: don't send requests that are certain to fail.
@@ -350,13 +496,13 @@ fun RecipeApp() {
         isLoading = true
         error = null
         if (!more) recipes = emptyList()
-        screen = Screen.Results
+        screenStack = listOf(Screen.Home, Screen.Results)
         val startAt = if (more) recipes.size else 0
         val angles = (0 until RECIPES_PER_REQUEST).map { RECIPE_ANGLES[(startAt + it) % RECIPE_ANGLES.size] }
         val avoidTitles = recipes.map { it.title }
         job = scope.launch {
             try {
-                val batch = RecipeAi.generate(chosenIngredients, chosenCuisine, angles, avoidTitles, maxIngredients)
+                val batch = RecipeAi.generate(chosenIngredients, chosenCuisine, angles, avoidTitles, maxIngredients, selectedTastes, difficulty, activeRestrictions)
                 recipes = recipes + batch.filter { r -> recipes.none { it.key == r.key } }
                 lastSig = sig
                 store.saveLastBatch(sig, recipes)
@@ -395,26 +541,8 @@ fun RecipeApp() {
         }
     }
 
-    fun goHome() {
-        job?.cancel()
-        isLoading = false
-        screen = Screen.Home
-    }
-
-    BackHandler(enabled = screen != Screen.Home) {
-        when (screen) {
-            Screen.Saved -> screen = savedReturn
-            Screen.Account -> {
-                shareAfterAuth = null
-                screen = accountReturn
-            }
-            Screen.Community -> {
-                communityJob?.cancel()
-                communityLoading = false
-                screen = Screen.Home
-            }
-            else -> goHome()
-        }
+    BackHandler(enabled = screenStack.size > 1) {
+        popBack()
     }
 
     pendingShare?.let { recipe ->
@@ -450,24 +578,37 @@ fun RecipeApp() {
             .imePadding()
     ) {
         when (screen) {
+            Screen.Cart -> CartScreen(
+                cart = cart,
+                onToggleBought = { toggleCartItemBought(it) },
+                onRemoveItem = { removeCartItem(it) },
+                onClearBought = { clearBoughtCartItems() },
+                onAddItem = { name -> updateCart(cart + CartItem(name = name, bought = false, recipeTitle = "Custom")) },
+                onBack = { popBack() }
+            )
             Screen.Results -> ResultsScreen(
                 recipes = recipes,
                 ingredients = active,
                 saved = saved,
+                cartCount = cart.count { !it.bought },
                 isLoading = isLoading,
                 error = error,
                 onMore = { generate(more = true) },
                 onToggleSave = { toggleSave(it) },
-                onOpenSaved = { savedReturn = Screen.Results; screen = Screen.Saved },
-                onBack = { goHome() }
+                onAddToCart = { addToCart(it) },
+                onOpenSaved = { navigateTo(Screen.Saved) },
+                onOpenCart = { navigateTo(Screen.Cart) },
+                onBack = { popBack() }
             )
             Screen.Saved -> SavedScreen(
                 saved = saved,
+                activeKitchen = active,
+                onAddToCart = { addToCart(it) },
                 sharedKeys = sharedMap.keys,
                 onShare = { shareRecipe(it) },
                 onUnshare = { r -> sharedMap[r.key]?.let { unshareById(it) } },
                 onDelete = { toggleSave(it) },
-                onBack = { screen = savedReturn }
+                onBack = { popBack() }
             )
             Screen.Account -> AccountScreen(
                 email = accountEmail,
@@ -477,10 +618,7 @@ fun RecipeApp() {
                 onSubmit = { e, p, create -> submitAuth(e, p, create) },
                 onReset = { resetPassword(it) },
                 onSignOut = { signOut() },
-                onBack = {
-                    shareAfterAuth = null
-                    screen = accountReturn
-                }
+                onBack = { popBack() }
             )
             Screen.Community -> CommunityScreen(
                 items = community,
@@ -496,16 +634,12 @@ fun RecipeApp() {
                 onAccount = {
                     authError = null
                     authInfo = null
-                    accountReturn = Screen.Community
-                    screen = Screen.Account
+                    navigateTo(Screen.Account)
                 },
                 onSave = { saveFromCommunity(it) },
+                onAddToCart = { addToCart(it) },
                 onUnshare = { unshareById(it.id) },
-                onBack = {
-                    communityJob?.cancel()
-                    communityLoading = false
-                    screen = Screen.Home
-                }
+                onBack = { popBack() }
             )
             Screen.Home -> HomeScreen(
                 input = input,
@@ -523,9 +657,22 @@ fun RecipeApp() {
                 onRemoveCuisine = { removeCustomCuisine(it) },
                 maxIngredients = maxIngredients,
                 onMaxIngredientsChange = { setMaxIngredients(it) },
+                selectedTastes = selectedTastes,
+                onToggleTaste = { toggleTaste(it) },
+                difficulty = difficulty,
+                onDifficulty = { setDifficulty(it) },
+                dietaryRestrictions = dietaryRestrictions,
+                activeRestrictions = activeRestrictions,
+                onAddRestriction = { addRestriction(it) },
+                onToggleRestriction = { toggleRestriction(it) },
+                onRemoveRestriction = { removeRestriction(it) },
+                onRemoveManyRestrictions = { removeRestrictions(it) },
+                onSetAllRestrictions = { setAllRestrictions(it) },
                 saved = saved,
-                onOpenSaved = { savedReturn = Screen.Home; screen = Screen.Saved },
-                onOpenCommunity = { loadCommunity(); screen = Screen.Community },
+                cart = cart,
+                onOpenSaved = { navigateTo(Screen.Saved) },
+                onOpenCart = { navigateTo(Screen.Cart) },
+                onOpenCommunity = { loadCommunity(); navigateTo(Screen.Community) },
                 isLoading = isLoading,
                 error = error,
                 onFind = { generate() },

@@ -83,8 +83,21 @@ internal fun HomeScreen(
     onRemoveCuisine: (String) -> Unit,
     maxIngredients: Int,
     onMaxIngredientsChange: (Int) -> Unit,
+    selectedTastes: List<String>,
+    onToggleTaste: (String) -> Unit,
+    difficulty: String,
+    onDifficulty: (String) -> Unit,
+    dietaryRestrictions: List<DietaryItem>,
+    activeRestrictions: List<String>,
+    onAddRestriction: (String) -> Unit,
+    onToggleRestriction: (String) -> Unit,
+    onRemoveRestriction: (String) -> Unit,
+    onRemoveManyRestrictions: (Set<String>) -> Unit,
+    onSetAllRestrictions: (Boolean) -> Unit,
     saved: List<Recipe>,
+    cart: List<CartItem>,
     onOpenSaved: () -> Unit,
+    onOpenCart: () -> Unit,
     onOpenCommunity: () -> Unit,
     isLoading: Boolean,
     error: String?,
@@ -95,6 +108,13 @@ internal fun HomeScreen(
     var editMode by remember { mutableStateOf(false) }
     var selectedForDelete by remember { mutableStateOf(setOf<String>()) }
     var showSearch by remember { mutableStateOf(false) }
+    var restrictionInput by remember { mutableStateOf("") }
+    var restrictionQuery by remember { mutableStateOf("") }
+    var editModeRestriction by remember { mutableStateOf(false) }
+    var selectedRestrictionsForDelete by remember { mutableStateOf(setOf<String>()) }
+    var showSearchRestriction by remember { mutableStateOf(false) }
+    var showMenuRestriction by remember { mutableStateOf(false) }
+
     var showCustom by remember { mutableStateOf(false) }
     var customInput by remember { mutableStateOf("") }
     val chipColors = listOf(RpMustard, RpMint, RpPeach)
@@ -130,8 +150,8 @@ internal fun HomeScreen(
                         contentScale = ContentScale.Fit
                     )
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             Modifier
@@ -149,40 +169,80 @@ internal fun HomeScreen(
                         ) {
                             Text("Community", color = RpInk, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                         }
-                    Box(
-                        Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.White)
-                            .border(1.5.dp, RpInk, CircleShape)
-                            .clickable { onOpenSaved() }
-                            .semantics {
-                                contentDescription = "Saved recipes"
-                                role = Role.Button
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        RpIcon(RpIconKind.Bookmark, RpInk, 19.dp)
-                        if (saved.isNotEmpty()) {
+                        val unboughtCount = cart.count { !it.bought }
+                        Box(contentAlignment = Alignment.Center) {
                             Box(
                                 Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 4.dp, y = (-4).dp)
-                                    .size(18.dp)
+                                    .size(36.dp)
                                     .clip(CircleShape)
-                                    .background(RpMustard)
-                                    .border(1.5.dp, RpInk, CircleShape),
+                                    .background(Color.White)
+                                    .border(1.5.dp, RpInk, CircleShape)
+                                    .clickable { onOpenCart() }
+                                    .semantics {
+                                        contentDescription = "Shopping cart"
+                                        role = Role.Button
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    "${saved.size}",
-                                    color = RpInk,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
+                                RpIcon(RpIconKind.Cart, RpInk, 18.dp)
+                            }
+                            if (unboughtCount > 0) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 5.dp, y = (-5).dp)
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(RpMustard)
+                                        .border(1.5.dp, RpInk, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        "$unboughtCount",
+                                        color = RpInk,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
                             }
                         }
-                    }
+
+                        Box(contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                                    .border(1.5.dp, RpInk, CircleShape)
+                                    .clickable { onOpenSaved() }
+                                    .semantics {
+                                        contentDescription = "Saved recipes"
+                                        role = Role.Button
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                RpIcon(RpIconKind.Bookmark, RpInk, 19.dp)
+                            }
+                            if (saved.isNotEmpty()) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 5.dp, y = (-5).dp)
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(RpMustard)
+                                        .border(1.5.dp, RpInk, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        "${saved.size}",
+                                        color = RpInk,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.height(28.dp))
@@ -386,6 +446,7 @@ internal fun HomeScreen(
                             visible.forEach { (index, item) ->
                                 val shape = RoundedCornerShape(22.dp)
                                 val isSelectedForDelete = selectedForDelete.contains(item.name)
+                                val restricted = isRestricted(item.name, activeRestrictions)
                                 val bg = when {
                                     editMode && isSelectedForDelete -> RpTomato
                                     editMode -> RpMint
@@ -395,6 +456,7 @@ internal fun HomeScreen(
                                 val borderColor = when {
                                     editMode && isSelectedForDelete -> RpTomato
                                     editMode -> RpInk
+                                    restricted -> Color(0xFFE57373)
                                     item.on -> RpInk
                                     else -> RpOffBorder
                                 }
@@ -428,6 +490,8 @@ internal fun HomeScreen(
                                     ) {
                                         if (showCheck) {
                                             RpIcon(RpIconKind.Check, RpInk, 15.dp)
+                                        } else if (restricted && !editMode) {
+                                            Text("🚫", fontSize = 12.sp)
                                         }
                                         Text(
                                             item.name,
@@ -456,6 +520,252 @@ internal fun HomeScreen(
                             ) {
                                 Text(
                                     "Delete Selected (${selectedForDelete.size})",
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // ---- DIETARY RESTRICTIONS
+                Spacer(Modifier.height(26.dp))
+                SectionLabel("DIETARY RESTRICTIONS")
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Switch ON any food items or allergens to strictly exclude them from your recipes",
+                    color = RpMuted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color.White)
+                        .border(1.5.dp, RpOffBorder, RoundedCornerShape(20.dp))
+                        .padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        if (restrictionInput.isEmpty()) {
+                            Text(
+                                "Add restriction (e.g. Pork, Peanuts, Beef)",
+                                color = RpMuted,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        BasicTextField(
+                            value = restrictionInput,
+                            onValueChange = { restrictionInput = it },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = RpInk,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            cursorBrush = SolidColor(RpInk),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = {
+                                if (restrictionInput.isNotBlank()) {
+                                    onAddRestriction(restrictionInput)
+                                    restrictionInput = ""
+                                }
+                            }),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(RpInk)
+                            .clickable {
+                                if (restrictionInput.isNotBlank()) {
+                                    onAddRestriction(restrictionInput)
+                                    restrictionInput = ""
+                                }
+                            }
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Add", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+
+                if (dietaryRestrictions.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(if (showSearchRestriction) RpMustard else Color.White)
+                                .border(1.5.dp, RpInk, CircleShape)
+                                .clickable {
+                                    showSearchRestriction = !showSearchRestriction
+                                    if (!showSearchRestriction) restrictionQuery = ""
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            RpIcon(RpIconKind.Search, RpInk, 18.dp)
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        if (!editModeRestriction) {
+                            Box {
+                                Box(
+                                    Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                        .border(1.5.dp, RpInk, CircleShape)
+                                        .clickable { showMenuRestriction = true },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    RpIcon(RpIconKind.Tune, RpInk, 20.dp)
+                                    DropdownMenu(
+                                        expanded = showMenuRestriction,
+                                        onDismissRequest = { showMenuRestriction = false }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("Select all") },
+                                            onClick = {
+                                                onSetAllRestrictions(true)
+                                                showMenuRestriction = false
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Clear all") },
+                                            onClick = {
+                                                onSetAllRestrictions(false)
+                                                showMenuRestriction = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Box(
+                            Modifier
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(if (editModeRestriction) RpInk else Color.Transparent)
+                                .border(1.5.dp, RpInk, RoundedCornerShape(20.dp))
+                                .clickable {
+                                    editModeRestriction = !editModeRestriction
+                                    if (!editModeRestriction) selectedRestrictionsForDelete = emptySet()
+                                }
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                if (editModeRestriction) "Done" else "Edit",
+                                color = if (editModeRestriction) Color.White else RpInk,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                if (dietaryRestrictions.isEmpty()) {
+                    Text(
+                        "No restrictions added yet. Add items above to strictly exclude them.",
+                        color = RpMuted,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                } else {
+                    if (showSearchRestriction) {
+                        SearchField(restrictionQuery, { restrictionQuery = it }, "Search restrictions")
+                        Spacer(Modifier.height(12.dp))
+                    }
+                    val rq = restrictionQuery.trim()
+                    val visibleRestrictions = dietaryRestrictions.withIndex().filter { rq.isEmpty() || it.value.name.contains(rq, ignoreCase = true) }
+                    if (visibleRestrictions.isEmpty()) {
+                        Text("Nothing matches \"$rq\".", color = RpMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            visibleRestrictions.forEach { (index, item) ->
+                                val shape = RoundedCornerShape(22.dp)
+                                val isSelectedForDelete = selectedRestrictionsForDelete.contains(item.name)
+                                val bg = when {
+                                    editModeRestriction && isSelectedForDelete -> RpTomato
+                                    editModeRestriction -> RpMint
+                                    item.on -> RpTomato
+                                    else -> RpOff
+                                }
+                                val borderColor = when {
+                                    editModeRestriction && isSelectedForDelete -> RpTomato
+                                    editModeRestriction -> RpInk
+                                    item.on -> RpTomato
+                                    else -> RpOffBorder
+                                }
+                                val textColor = when {
+                                    editModeRestriction && isSelectedForDelete -> Color.White
+                                    item.on -> Color.White
+                                    else -> RpOffText
+                                }
+                                Box(
+                                    Modifier
+                                        .clip(shape)
+                                        .background(bg)
+                                        .border(1.5.dp, borderColor, shape)
+                                        .clickable {
+                                            if (editModeRestriction) {
+                                                selectedRestrictionsForDelete = if (isSelectedForDelete) {
+                                                    selectedRestrictionsForDelete - item.name
+                                                } else {
+                                                    selectedRestrictionsForDelete + item.name
+                                                }
+                                            } else {
+                                                onToggleRestriction(item.name)
+                                            }
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (item.on && !editModeRestriction) {
+                                            Text("🚫", fontSize = 12.sp)
+                                        }
+                                        Text(
+                                            item.name,
+                                            color = textColor,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (editModeRestriction && selectedRestrictionsForDelete.isNotEmpty()) {
+                            Spacer(Modifier.height(14.dp))
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                                    .clip(RoundedCornerShape(23.dp))
+                                    .background(RpTomato)
+                                    .clickable {
+                                        onRemoveManyRestrictions(selectedRestrictionsForDelete)
+                                        selectedRestrictionsForDelete = emptySet()
+                                        editModeRestriction = false
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "Delete Selected (${selectedRestrictionsForDelete.size})",
                                     color = Color.White,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.ExtraBold
@@ -562,6 +872,87 @@ internal fun HomeScreen(
                     }
                 }
 
+                // ---- COOKING DIFFICULTY
+                Spacer(Modifier.height(26.dp))
+                SectionLabel("COOKING DIFFICULTY")
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DIFFICULTY_OPTIONS.forEach { option ->
+                        val selected = option == difficulty
+                        val bg = if (selected) RpInk else Color.Transparent
+                        val borderCol = if (selected) RpInk else RpMuted
+                        val textCol = if (selected) Color.White else RpInk
+
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(bg)
+                                .border(1.5.dp, borderCol, RoundedCornerShape(22.dp))
+                                .clickable { onDifficulty(option) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                option,
+                                color = textCol,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
+                // ---- TASTE PREFERENCE (Sweet, Salty, Sour, Bitter, Umami, Spicy)
+                Spacer(Modifier.height(26.dp))
+                SectionLabel("TASTE PREFERENCE")
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Pick any combination (e.g. Sweet + Sour for Sweet & Sour)",
+                    color = RpMuted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TASTE_OPTIONS.forEach { taste ->
+                        val selected = selectedTastes.contains(taste)
+                        val shape = RoundedCornerShape(22.dp)
+                        val bg = if (selected) RpMustard else Color.White
+                        val borderColor = if (selected) RpInk else RpOffBorder
+                        val textColor = RpInk
+                        Box(
+                            Modifier
+                                .clip(shape)
+                                .background(bg)
+                                .border(1.5.dp, borderColor, shape)
+                                .clickable { onToggleTaste(taste) }
+                                .padding(horizontal = 14.dp, vertical = 9.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (selected) {
+                                    RpIcon(RpIconKind.Check, RpInk, 14.dp)
+                                }
+                                Text(
+                                    taste,
+                                    color = textColor,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // ---- MAX INGREDIENTS
                 Spacer(Modifier.height(26.dp))
                 SectionLabel("MAX INGREDIENTS")
@@ -663,6 +1054,18 @@ internal fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 val activeCount = pantry.count { it.on }
+                val diffPart = if (difficulty == "Any") "" else " · $difficulty"
+                val tastePart = when {
+                    selectedTastes.isEmpty() -> ""
+                    selectedTastes.size == 1 -> " · ${selectedTastes[0]}"
+                    selectedTastes.size == 2 -> " · ${selectedTastes[0]} & ${selectedTastes[1]}"
+                    else -> " · ${selectedTastes.joinToString("+")}"
+                }
+                val subtitleText = when {
+                    isLoading -> "Please wait..."
+                    activeCount == 0 -> "Add an ingredient to start"
+                    else -> "${if (activeCount == 1) "1 ingredient" else "$activeCount ingredients"} · ${if (cuisine == "Any") "Any cuisine" else cuisine}$diffPart$tastePart"
+                }
                 Column(Modifier.weight(1f)) {
                     Text(
                         if (isLoading) "Cooking..." else "Find recipes",
@@ -672,7 +1075,7 @@ internal fun HomeScreen(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        if (isLoading) "Please wait..." else if (activeCount == 0) "Add an ingredient to start" else "${if (activeCount == 1) "1 ingredient" else "$activeCount ingredients"} · ${if (cuisine == "Any") "Any cuisine" else cuisine}",
+                        subtitleText,
                         color = Color(0xFFD5CEC6),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,

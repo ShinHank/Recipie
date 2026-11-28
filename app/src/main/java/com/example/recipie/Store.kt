@@ -92,4 +92,55 @@ class Store(context: Context) {
     fun saveMaxIngredients(max: Int) {
         prefs.edit().putInt("max_ingredients", max).apply()
     }
+
+    fun loadTastes(): List<String> = runCatching {
+        val arr = JSONArray(prefs.getString("selected_tastes", "[]"))
+        (0 until arr.length()).map { arr.getString(it) }
+    }.getOrDefault(emptyList())
+
+    fun saveTastes(list: List<String>) {
+        prefs.edit().putString("selected_tastes", JSONArray(list).toString()).apply()
+    }
+
+    fun loadDifficulty(): String = prefs.getString("selected_difficulty", "Any") ?: "Any"
+
+    fun saveDifficulty(diff: String) {
+        prefs.edit().putString("selected_difficulty", diff).apply()
+    }
+
+    fun loadRestrictions(): List<DietaryItem> = runCatching {
+        val arr = JSONArray(prefs.getString("dietary_restrictions", "[]"))
+        (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            DietaryItem(o.getString("name"), o.optBoolean("on", true))
+        }
+    }.getOrDefault(listOf(
+        DietaryItem("Pork", false),
+        DietaryItem("Peanuts", false),
+        DietaryItem("Dairy", false),
+        DietaryItem("Gluten", false),
+        DietaryItem("Shellfish", false)
+    ))
+
+    fun saveRestrictions(list: List<DietaryItem>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(JSONObject().put("name", it.name).put("on", it.on)) }
+        prefs.edit().putString("dietary_restrictions", arr.toString()).apply()
+    }
+
+    fun loadCart(): List<CartItem> = runCatching {
+        val arr = JSONArray(prefs.getString("cart_items", "[]"))
+        (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            CartItem(o.getString("name"), o.optBoolean("bought", false), o.optString("recipeTitle", ""))
+        }
+    }.getOrDefault(emptyList())
+
+    fun saveCart(list: List<CartItem>) {
+        val arr = JSONArray()
+        list.forEach {
+            arr.put(JSONObject().put("name", it.name).put("bought", it.bought).put("recipeTitle", it.recipeTitle))
+        }
+        prefs.edit().putString("cart_items", arr.toString()).apply()
+    }
 }

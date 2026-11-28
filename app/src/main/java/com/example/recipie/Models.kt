@@ -1,7 +1,5 @@
 package com.example.recipie
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -63,5 +61,63 @@ data class Recipe(
                 cuisine = item.optString("cuisine", cuisine)
             )
         }
+    }
+}
+
+val TASTE_OPTIONS = listOf(
+    "Sweet",
+    "Salty",
+    "Sour",
+    "Bitter",
+    "Umami",
+    "Spicy"
+)
+
+val DIFFICULTY_OPTIONS = listOf("Any", "Easy", "Medium", "Hard")
+
+/** A dietary restriction / allergen. [on] = currently active (forbidden from recipe generation). */
+data class DietaryItem(val name: String, val on: Boolean = true)
+
+/** An item in the Shopping Cart / Shopping List. */
+data class CartItem(val name: String, val bought: Boolean = false, val recipeTitle: String = "")
+
+fun cleanIngredientName(raw: String): String {
+    var text = raw.trim()
+    if (text.isBlank()) return raw
+
+    text = text.replace(Regex("\\(.*\\)"), "").trim()
+
+    val unitRegex = Regex(
+        "^(?i)[0-9½¼¾⅓⅔\\s/.-]+\\s*" +
+        "(?:tbsp|tablespoons|tablespoon|tsp|teaspoons|teaspoon|grams|gram|kg|g|mg|lbs|lb|pounds|pound|oz|ounces|ounce|ml|l|liters|liter|cups|cup|pinches|pinch|dashes|dash|cloves|clove|cans|can|handfuls|handful|pieces|piece|slices|slice|stalks|stalk|heads|head|bunches|bunch|sprigs|sprig)?\\s*" +
+        "(?:of)?\\s*",
+        RegexOption.IGNORE_CASE
+    )
+
+    text = text.replace(unitRegex, "").trim()
+    if (text.isBlank()) return raw.trim()
+
+    return text.replaceFirstChar { it.lowercase(Locale.ROOT) }
+}
+
+fun isIngredientAvailable(ingredientName: String, userIngredients: List<String>): Boolean {
+    val clean = ingredientName.trim().lowercase(Locale.ROOT)
+    if (clean.contains("water") || clean == "water") return true
+    if (userIngredients.isEmpty()) return false
+    return userIngredients.any { userItem ->
+        userItem.isNotBlank() && (
+            clean.contains(userItem.lowercase(Locale.ROOT)) ||
+            userItem.lowercase(Locale.ROOT).contains(clean)
+        )
+    }
+}
+
+internal fun isRestricted(ingredientName: String, activeRestrictions: List<String>): Boolean {
+    if (activeRestrictions.isEmpty()) return false
+    return activeRestrictions.any { restr ->
+        restr.isNotBlank() && (
+            ingredientName.contains(restr, ignoreCase = true) ||
+            restr.contains(ingredientName, ignoreCase = true)
+        )
     }
 }

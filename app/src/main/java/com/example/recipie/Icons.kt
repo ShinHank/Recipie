@@ -14,7 +14,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 
-internal enum class RpIconKind { Search, Tune, Bookmark, Check, ArrowRight, Close }
+internal enum class RpIconKind { Search, Tune, Bookmark, Check, ArrowRight, Close, Cart }
 
 @Composable
 internal fun RpIcon(kind: RpIconKind, color: Color, size: Dp = 20.dp, modifier: Modifier = Modifier) {
@@ -35,6 +35,19 @@ internal fun RpIcon(kind: RpIconKind, color: Color, size: Dp = 20.dp, modifier: 
                     drawCircle(color = RpCream, radius = 2.6f, center = Offset(knobX, y))
                     drawCircle(color = color, radius = 2.6f, center = Offset(knobX, y), style = stroke)
                 }
+            }
+            RpIconKind.Cart -> {
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(3f, 4f)
+                    lineTo(6f, 4f)
+                    lineTo(8.5f, 14f)
+                    lineTo(18.5f, 14f)
+                    lineTo(21f, 7f)
+                    lineTo(7f, 7f)
+                }
+                drawPath(path = path, color = color, style = stroke)
+                drawCircle(color = color, radius = 1.8f, center = Offset(9.5f, 18f))
+                drawCircle(color = color, radius = 1.8f, center = Offset(17.5f, 18f))
             }
             RpIconKind.Bookmark -> {
                 val path = androidx.compose.ui.graphics.Path().apply {

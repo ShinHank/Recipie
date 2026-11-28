@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun SavedScreen(
     saved: List<Recipe>,
+    activeKitchen: List<String>,
+    onAddToCart: (Recipe) -> Unit,
     sharedKeys: Set<String>,
     onShare: (Recipe) -> Unit,
     onUnshare: (Recipe) -> Unit,
@@ -121,13 +123,15 @@ internal fun SavedScreen(
         filtered.forEachIndexed { index, recipe ->
             RecipeCard(
                 recipe = recipe,
-                matched = 0,
-                total = 0,
+                userIngredients = activeKitchen,
+                matched = matchCount(recipe, activeKitchen),
+                total = recipe.ingredients.size,
                 featured = false,
                 tileColor = tileColors[index % tileColors.size],
                 actionLabel = "Delete",
                 actionFilled = false,
                 onAction = { pendingDelete = recipe },
+                onAddToCart = { onAddToCart(recipe) },
                 secondaryLabel = if (recipe.key in sharedKeys) "Unshare" else "Share",
                 onSecondary = { if (recipe.key in sharedKeys) onUnshare(recipe) else onShare(recipe) },
                 byline = if (recipe.key in sharedKeys) "Shared with the community" else null

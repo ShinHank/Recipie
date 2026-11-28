@@ -32,13 +32,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 
 @Composable
 internal fun SectionLabel(text: String) {
@@ -94,7 +94,13 @@ internal fun CuisineChip(
 }
 
 @Composable
-internal fun ScreenHeader(onBack: () -> Unit, savedCount: Int? = null, onOpenSaved: () -> Unit = {}) {
+internal fun ScreenHeader(
+    onBack: () -> Unit,
+    savedCount: Int? = null,
+    onOpenSaved: () -> Unit = {},
+    cartCount: Int? = null,
+    onOpenCart: () -> Unit = {}
+) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
@@ -110,22 +116,36 @@ internal fun ScreenHeader(onBack: () -> Unit, savedCount: Int? = null, onOpenSav
         Image(
             painter = painterResource(id = R.drawable.wordmark_on_cream),
             contentDescription = "recipie",
-            modifier = Modifier
-                .height(34.dp),
+            modifier = Modifier.height(34.dp),
             contentScale = ContentScale.Fit
         )
         Spacer(Modifier.weight(1f))
-        if (savedCount != null) {
-            val shape = RoundedCornerShape(20.dp)
-            Box(
-                Modifier
-                    .clip(shape)
-                    .background(RpMint)
-                    .border(2.dp, RpInk, shape)
-                    .clickable { onOpenSaved() }
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-                Text("Saved ($savedCount)", color = RpInk, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (cartCount != null) {
+                val shape = RoundedCornerShape(20.dp)
+                Box(
+                    Modifier
+                        .clip(shape)
+                        .background(RpMustard)
+                        .border(2.dp, RpInk, shape)
+                        .clickable { onOpenCart() }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text("Cart ($cartCount)", color = RpInk, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+            if (savedCount != null) {
+                val shape = RoundedCornerShape(20.dp)
+                Box(
+                    Modifier
+                        .clip(shape)
+                        .background(RpMint)
+                        .border(2.dp, RpInk, shape)
+                        .clickable { onOpenSaved() }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text("Saved ($savedCount)", color = RpInk, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                }
             }
         }
     }
@@ -180,6 +200,7 @@ internal fun RecipeCard(
     actionLabel: String,
     actionFilled: Boolean,
     onAction: () -> Unit,
+    onAddToCart: (() -> Unit)? = null,
     secondaryLabel: String? = null,
     onSecondary: () -> Unit = {},
     byline: String? = null
@@ -276,19 +297,37 @@ internal fun RecipeCard(
                 Color(0xFF2E7D32) to Color(0xFFD32F2F)
             }
             val (availableList, missingList) = recipe.ingredients.partition { item ->
-                userIngredients.any { userItem ->
-                    userItem.isNotBlank() && (item.contains(userItem, ignoreCase = true) || userItem.contains(item, ignoreCase = true))
-                }
+                isIngredientAvailable(item, userIngredients)
             }
-            if (userIngredients.isNotEmpty()) {
-                availableList.forEach {
-                    Text("• $it", color = availableColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            availableList.forEach {
+                Text("• $it", color = availableColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+            missingList.forEach {
+                Text("• $it", color = missingColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+            if (onAddToCart != null && missingList.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (featured) Color.White else RpMustard)
+                        .border(1.5.dp, RpInk, RoundedCornerShape(16.dp))
+                        .clickable { onAddToCart() }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        RpIcon(RpIconKind.Cart, RpInk, 14.dp)
+                        Text(
+                            "Add ${missingList.size} missing to Cart",
+                            color = RpInk,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
                 }
-                missingList.forEach {
-                    Text("• $it", color = missingColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                }
-            } else {
-                recipe.ingredients.forEach { Text("• $it", color = fg, fontSize = 13.sp) }
             }
             if (recipe.steps.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))

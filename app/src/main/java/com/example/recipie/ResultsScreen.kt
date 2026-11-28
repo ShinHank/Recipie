@@ -30,17 +30,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun ResultsScreen(
     recipes: List<Recipe>,
     ingredients: List<String>,
     saved: List<Recipe>,
+    cartCount: Int,
     isLoading: Boolean,
     error: String?,
     onMore: () -> Unit,
     onToggleSave: (Recipe) -> Unit,
+    onAddToCart: (Recipe) -> Unit,
     onOpenSaved: () -> Unit,
+    onOpenCart: () -> Unit,
     onBack: () -> Unit
 ) {
     val tileColors = listOf(RpMustard, RpMint, RpPeach)
@@ -72,7 +76,7 @@ internal fun ResultsScreen(
             .navigationBarsPadding()
             .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp)
     ) {
-        ScreenHeader(onBack = onBack, savedCount = saved.size, onOpenSaved = onOpenSaved)
+        ScreenHeader(onBack = onBack, savedCount = saved.size, onOpenSaved = onOpenSaved, cartCount = cartCount, onOpenCart = onOpenCart)
         Spacer(Modifier.height(22.dp))
         Text(
             if (isLoading) currentLoadingText else if (recipes.isEmpty()) "No recipes found" else "Ideas for tonight",
@@ -105,7 +109,8 @@ internal fun ResultsScreen(
                 tileColor = tileColors[index % tileColors.size],
                 actionLabel = if (isSaved) "Saved" else "Save",
                 actionFilled = isSaved,
-                onAction = { onToggleSave(recipe) }
+                onAction = { onToggleSave(recipe) },
+                onAddToCart = { onAddToCart(recipe) }
             )
         }
         error?.let {

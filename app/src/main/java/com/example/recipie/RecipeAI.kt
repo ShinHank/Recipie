@@ -43,19 +43,31 @@ object RecipeAi {
         cuisine: String,
         angles: List<String>,
         avoidTitles: List<String>,
-        maxIngredients: Int = 6
+        maxIngredients: Int = 6,
+        tastes: List<String> = emptyList(),
+        difficulty: String = "Any",
+        restrictions: List<String> = emptyList()
     ): List<Recipe> {
-        val prompt = buildPrompt(ingredients, cuisine, angles, avoidTitles, maxIngredients)
-        return generateWithRetry(MODEL, prompt, angles.size, cuisine)
+        val prompt = buildPrompt(ingredients, cuisine, angles, avoidTitles, maxIngredients, tastes, difficulty, restrictions)
+        return generateWithRetry(MODEL, prompt, angles.size, cuisine, restrictions)
     }
 
-    private suspend fun generateWithRetry(model: String, prompt: String, count: Int, cuisine: String): List<Recipe> {
+    private suspend fun generateWithRetry(
+        model: String,
+        prompt: String,
+        count: Int,
+        cuisine: String,
+        restrictions: List<String>
+    ): List<Recipe> {
         var attempt = 0
         while (true) {
             attempt++
             try {
                 val text = post(model, prompt, count)
-                return parse(text, cuisine)
+                // Safety net: drop any recipe that still lists a restricted ingredient.
+                val safe = parse(text, cuisine).filterNot { r -> r.ingredients.any { isRestricted(it, restrictions) } }
+                if (safe.isEmpty()) throw AiException(Kind.BAD_RESPONSE, "Recipes contained restricted ingredients")
+                return safe
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -92,16 +104,25 @@ object RecipeAi {
         cuisine: String,
         angles: List<String>,
         avoidTitles: List<String>,
-        maxIngredients: Int = 6
+        maxIngredients: Int = 6,
+        tastes: List<String> = emptyList(),
+        difficulty: String = "Any",
+        restrictions: List<String> = emptyList()
     ): String {
         val cuisineLine = if (cuisine == "Any") "" else "All recipes must be authentic $cuisine cuisine.\n"
         val avoidLine = if (avoidTitles.isEmpty()) "" else "Do NOT repeat: ${avoidTitles.joinToString("; ")}.\n"
+        val difficultyLine = if (difficulty == "Any") "" else
+            "Every recipe must be $difficulty difficulty (set the difficulty field to \"$difficulty\").\n"
+        val tasteLine = if (tastes.isEmpty()) "" else
+            "Flavor profile: every recipe should taste mainly ${tastes.joinToString(" and ")}.\n"
+        val restrictionLine = if (restrictions.isEmpty()) "" else
+            "STRICT dietary restrictions. NEVER use these or anything made from them, not even as garnish or optional: ${restrictions.joinToString(", ")}.\n"
         val styles = angles.mapIndexed { i, a -> "${i + 1}) $a" }.joinToString(", ")
         return """
             ${angles.size} different recipes from: ${ingredients.joinToString(", ")} (salt, oil, water allowed).
             Styles, one each: $styles.
             MaxIngredients: Each recipe must use at most $maxIngredients total ingredients.
-            ${cuisineLine}${avoidLine}Do as many steps as needed but limit to maximum of two sentences per step.
+            ${cuisineLine}${avoidLine}${difficultyLine}${tasteLine}${restrictionLine}Do as many steps as needed but limit to maximum of two sentences per step.
             Put a time on steps so the user know how long exactly it will take, make the time consistent so it sums up to the total amount of time.
             Don't put number on steps, it's already automated.
             If possible put a heat setting or level. example: low, medium, high heat/ degrees if oven.

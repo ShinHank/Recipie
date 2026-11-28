@@ -43,6 +43,7 @@ internal fun CommunityScreen(
     signedIn: Boolean,
     onAccount: () -> Unit,
     onSave: (SharedRecipe) -> Unit,
+    onAddToCart: (Recipe) -> Unit,
     onUnshare: (SharedRecipe) -> Unit,
     onBack: () -> Unit
 ) {
@@ -224,6 +225,7 @@ internal fun CommunityScreen(
                 actionLabel = if (isSaved) "Saved" else "Save",
                 actionFilled = isSaved,
                 onAction = { onSave(item) },
+                onAddToCart = { onAddToCart(item.recipe) },
                 secondaryLabel = if (mine) "Unshare" else null,
                 onSecondary = { onUnshare(item) },
                 byline = "${if (mine) "You" else item.authorName} · ${item.saves} ${if (item.saves == 1L) "save" else "saves"}"
