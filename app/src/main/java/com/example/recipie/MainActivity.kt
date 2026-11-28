@@ -224,6 +224,29 @@ class Store(context: Context) {
         prefs.edit().putString("saved_recipes", arr.toString()).apply()
     }
 
+    fun loadAuthorName(): String = prefs.getString("author_name", "") ?: ""
+
+    fun saveAuthorName(name: String) {
+        prefs.edit().putString("author_name", name).apply()
+    }
+
+    /** recipe.key -> Firestore document id, for recipes this device has shared. */
+    fun loadShared(): Map<String, String> = runCatching {
+        val o = JSONObject(prefs.getString("shared_map", "{}") ?: "{}")
+        o.keys().asSequence().associateWith { o.getString(it) }
+    }.getOrDefault(emptyMap())
+
+    fun saveShared(map: Map<String, String>) {
+        prefs.edit().putString("shared_map", JSONObject(map).toString()).apply()
+    }
+
+    /** Community recipes whose "saves" counter this device already bumped (once per recipe). */
+    fun loadCountedSaves(): Set<String> = prefs.getStringSet("counted_saves", emptySet()) ?: emptySet()
+
+    fun addCountedSave(id: String) {
+        prefs.edit().putStringSet("counted_saves", loadCountedSaves() + id).apply()
+    }
+
     fun loadMaxIngredients(): Int = prefs.getInt("max_ingredients", 6)
 
     fun saveMaxIngredients(max: Int) {
@@ -231,7 +254,10 @@ class Store(context: Context) {
     }
 }
 
-private enum class Screen { Home, Results, Saved }
+/** Daily-quota block is remembered under this id. Bump it to reset a stored block after switching Firebase projects. */
+private const val AI_BLOCK_ID = 1
+
+private enum class Screen { Home, Results, Saved, Community }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -258,7 +284,7 @@ fun RecipeApp() {
     val lastBatch = remember { store.loadLastBatch() }
     var recipes by remember { mutableStateOf(lastBatch.second) }
     var lastSig by remember { mutableStateOf(lastBatch.first) }
-    var blockedUntil by remember { mutableStateOf(store.loadBlockedUntil(BuildConfig.GEMINI_API_KEY.hashCode())) }
+    var blockedUntil by remember { mutableStateOf(store.loadBlockedUntil(AI_BLOCK_ID)) }
     var screen by remember { mutableStateOf(Screen.Home) }
     var savedReturn by remember { mutableStateOf(Screen.Home) }
     var isLoading by remember { mutableStateOf(false) }
@@ -270,6 +296,78 @@ fun RecipeApp() {
     var saved by remember { mutableStateOf(store.loadSavedRecipes()) }
 
     val active = pantry.filter { it.on }.map { it.name }
+
+    // ---- Community (Firestore)
+    var community by remember { mutableStateOf<List<SharedRecipe>>(emptyList()) }
+    var communityLoading by remember { mutableStateOf(false) }
+    var communityError by remember { mutableStateOf<String?>(null) }
+    var communitySort by remember { mutableStateOf(CommunityRepo.Sort.NEWEST) }
+    var communityJob by remember { mutableStateOf<Job?>(null) }
+    var myUid by remember { mutableStateOf<String?>(null) }
+    var sharedMap by remember { mutableStateOf(store.loadShared()) }
+    var authorName by remember { mutableStateOf(store.loadAuthorName()) }
+    var pendingShare by remember { mutableStateOf<Recipe?>(null) }
+    var nameInput by remember { mutableStateOf("") }
+
+    fun toast(msg: String) = android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+
+    fun loadCommunity(sort: CommunityRepo.Sort = communitySort) {
+        communityJob?.cancel()
+        communityLoading = true
+        communityError = null
+        communityJob = scope.launch {
+            try {
+                myUid = CommunityRepo.uid()
+                community = CommunityRepo.fetch(sort)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                communityError = CommunityRepo.message(e)
+            } finally {
+                communityLoading = false
+            }
+        }
+    }
+
+    fun publish(recipe: Recipe, name: String) {
+        scope.launch {
+            try {
+                val id = CommunityRepo.publish(recipe, name)
+                sharedMap = sharedMap + (recipe.key to id)
+                store.saveShared(sharedMap)
+                toast("Shared with the community")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast(CommunityRepo.message(e))
+            }
+        }
+    }
+
+    fun shareRecipe(recipe: Recipe) {
+        if (authorName.isBlank()) {
+            nameInput = ""
+            pendingShare = recipe
+        } else {
+            publish(recipe, authorName)
+        }
+    }
+
+    fun unshareById(id: String) {
+        scope.launch {
+            try {
+                CommunityRepo.unpublish(id)
+                sharedMap = sharedMap.filterValues { it != id }
+                store.saveShared(sharedMap)
+                community = community.filterNot { it.id == id }
+                toast("Removed from the community")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast(CommunityRepo.message(e))
+            }
+        }
+    }
 
     fun setMaxIngredients(value: Int) {
         val clamped = value.coerceIn(1, 30)
@@ -335,6 +433,17 @@ fun RecipeApp() {
         store.saveSavedRecipes(saved)
     }
 
+    fun saveFromCommunity(item: SharedRecipe) {
+        val wasSaved = saved.any { it.key == item.recipe.key }
+        toggleSave(item.recipe)
+        // Count a save once per device per recipe, never for your own recipe.
+        if (!wasSaved && item.authorId != myUid && item.id !in store.loadCountedSaves()) {
+            store.addCountedSave(item.id)
+            community = community.map { if (it.id == item.id) it.copy(saves = it.saves + 1) else it }
+            scope.launch { runCatching { CommunityRepo.registerSave(item.id) } }
+        }
+    }
+
     fun generate(more: Boolean = false) {
         if (!more && input.isNotBlank()) addIngredients(input)
         val chosenIngredients = pantry.filter { it.on }.map { it.name }
@@ -379,7 +488,7 @@ fun RecipeApp() {
             } catch (e: RecipeAi.AiException) {
                 if (e.kind == RecipeAi.Kind.DAILY_QUOTA) {
                     blockedUntil = System.currentTimeMillis() + e.retryAfterMs
-                    store.saveBlockedUntil(blockedUntil, BuildConfig.GEMINI_API_KEY.hashCode())
+                    store.saveBlockedUntil(blockedUntil, AI_BLOCK_ID)
                 }
                 error = RecipeAi.userMessage(e)
             } catch (e: Exception) {
@@ -416,7 +525,41 @@ fun RecipeApp() {
     }
 
     BackHandler(enabled = screen != Screen.Home) {
-        if (screen == Screen.Saved) screen = savedReturn else goHome()
+        when (screen) {
+            Screen.Saved -> screen = savedReturn
+            Screen.Community -> {
+                communityJob?.cancel()
+                communityLoading = false
+                screen = Screen.Home
+            }
+            else -> goHome()
+        }
+    }
+
+    pendingShare?.let { recipe ->
+        AlertDialog(
+            onDismissRequest = { pendingShare = null },
+            title = { Text("Pick a display name") },
+            text = {
+                Column {
+                    Text("Shown next to recipes you share. You can't change it later from here.", fontSize = 13.sp)
+                    Spacer(Modifier.height(12.dp))
+                    SearchField(nameInput, { nameInput = it.take(30) }, "e.g. Chef Mina")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = nameInput.isNotBlank(),
+                    onClick = {
+                        authorName = nameInput.trim()
+                        store.saveAuthorName(authorName)
+                        pendingShare = null
+                        publish(recipe, authorName)
+                    }
+                ) { Text("Share") }
+            },
+            dismissButton = { TextButton(onClick = { pendingShare = null }) { Text("Cancel") } }
+        )
     }
 
     Box(
@@ -439,8 +582,29 @@ fun RecipeApp() {
             )
             Screen.Saved -> SavedScreen(
                 saved = saved,
+                sharedKeys = sharedMap.keys,
+                onShare = { shareRecipe(it) },
+                onUnshare = { r -> sharedMap[r.key]?.let { unshareById(it) } },
                 onDelete = { toggleSave(it) },
                 onBack = { screen = savedReturn }
+            )
+            Screen.Community -> CommunityScreen(
+                items = community,
+                myUid = myUid,
+                saved = saved,
+                pantry = active,
+                isLoading = communityLoading,
+                error = communityError,
+                sort = communitySort,
+                onSort = { communitySort = it; loadCommunity(it) },
+                onRefresh = { loadCommunity() },
+                onSave = { saveFromCommunity(it) },
+                onUnshare = { unshareById(it.id) },
+                onBack = {
+                    communityJob?.cancel()
+                    communityLoading = false
+                    screen = Screen.Home
+                }
             )
             Screen.Home -> HomeScreen(
                 input = input,
@@ -460,6 +624,7 @@ fun RecipeApp() {
                 onMaxIngredientsChange = { setMaxIngredients(it) },
                 saved = saved,
                 onOpenSaved = { savedReturn = Screen.Home; screen = Screen.Saved },
+                onOpenCommunity = { loadCommunity(); screen = Screen.Community },
                 isLoading = isLoading,
                 error = error,
                 onFind = { generate() },
@@ -489,6 +654,7 @@ private fun HomeScreen(
     onMaxIngredientsChange: (Int) -> Unit,
     saved: List<Recipe>,
     onOpenSaved: () -> Unit,
+    onOpenCommunity: () -> Unit,
     isLoading: Boolean,
     error: String?,
     onFind: () -> Unit,
@@ -532,6 +698,26 @@ private fun HomeScreen(
                             .height(34.dp),
                         contentScale = ContentScale.Fit
                     )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            Modifier
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color.White)
+                                .border(1.5.dp, RpInk, RoundedCornerShape(18.dp))
+                                .clickable { onOpenCommunity() }
+                                .semantics {
+                                    contentDescription = "Community recipes"
+                                    role = Role.Button
+                                }
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Community", color = RpInk, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                        }
                     Box(
                         Modifier
                             .size(36.dp)
@@ -565,6 +751,7 @@ private fun HomeScreen(
                                 )
                             }
                         }
+                    }
                     }
                 }
                 Spacer(Modifier.height(28.dp))
@@ -1334,6 +1521,9 @@ private fun ResultsScreen(
 @Composable
 private fun SavedScreen(
     saved: List<Recipe>,
+    sharedKeys: Set<String>,
+    onShare: (Recipe) -> Unit,
+    onUnshare: (Recipe) -> Unit,
     onDelete: (Recipe) -> Unit,
     onBack: () -> Unit
 ) {
@@ -1428,7 +1618,10 @@ private fun SavedScreen(
                 tileColor = tileColors[index % tileColors.size],
                 actionLabel = "Delete",
                 actionFilled = false,
-                onAction = { pendingDelete = recipe }
+                onAction = { pendingDelete = recipe },
+                secondaryLabel = if (recipe.key in sharedKeys) "Unshare" else "Share",
+                onSecondary = { if (recipe.key in sharedKeys) onUnshare(recipe) else onShare(recipe) },
+                byline = if (recipe.key in sharedKeys) "Shared with the community" else null
             )
         }
     }
@@ -1444,7 +1637,10 @@ private fun RecipeCard(
     tileColor: Color,
     actionLabel: String,
     actionFilled: Boolean,
-    onAction: () -> Unit
+    onAction: () -> Unit,
+    secondaryLabel: String? = null,
+    onSecondary: () -> Unit = {},
+    byline: String? = null
 ) {
     var expanded by remember { mutableStateOf(false) }
     val minutes = minutesOf(recipe.time)
@@ -1510,6 +1706,10 @@ private fun RecipeCard(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )
+                if (byline != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(byline, color = sub, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
             }
             if (featured) {
                 Spacer(Modifier.width(16.dp))
@@ -1567,6 +1767,18 @@ private fun RecipeCard(
                 modifier = Modifier.weight(1f)
             )
             val pillShape = RoundedCornerShape(16.dp)
+            if (secondaryLabel != null) {
+                Box(
+                    Modifier
+                        .clip(pillShape)
+                        .border(1.5.dp, if (featured) Color.White else RpInk, pillShape)
+                        .clickable { onSecondary() }
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Text(secondaryLabel, color = fg, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                Spacer(Modifier.width(8.dp))
+            }
             Box(
                 Modifier
                     .clip(pillShape)
@@ -1589,7 +1801,7 @@ private fun RecipeCard(
 private fun matchCount(recipe: Recipe, mine: List<String>): Int =
     mine.count { m -> recipe.ingredients.any { it.contains(m, ignoreCase = true) } }
 
-private fun minutesOf(time: String): Int? {
+internal fun minutesOf(time: String): Int? {
     val hours = Regex("(\\d+)\\s*(?:hours|hour|hrs|hr|h)\\b", RegexOption.IGNORE_CASE)
         .find(time)?.groupValues?.get(1)?.toIntOrNull()
     val mins = Regex("(\\d+)\\s*(?:minutes|minute|mins|min|m)\\b", RegexOption.IGNORE_CASE)
@@ -1664,6 +1876,207 @@ private fun RpIcon(kind: RpIconKind, color: Color, size: Dp = 20.dp, modifier: M
                 drawLine(color = color, start = Offset(6f, 6f), end = Offset(18f, 18f), strokeWidth = stroke.width, cap = stroke.cap)
                 drawLine(color = color, start = Offset(18f, 6f), end = Offset(6f, 18f), strokeWidth = stroke.width, cap = stroke.cap)
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CommunityScreen(
+    items: List<SharedRecipe>,
+    myUid: String?,
+    saved: List<Recipe>,
+    pantry: List<String>,
+    isLoading: Boolean,
+    error: String?,
+    sort: CommunityRepo.Sort,
+    onSort: (CommunityRepo.Sort) -> Unit,
+    onRefresh: () -> Unit,
+    onSave: (SharedRecipe) -> Unit,
+    onUnshare: (SharedRecipe) -> Unit,
+    onBack: () -> Unit
+) {
+    val tileColors = listOf(RpMustard, RpMint, RpPeach)
+    var query by remember { mutableStateOf("") }
+    var cuisineFilter by remember { mutableStateOf<String?>(null) }
+    var difficulty by remember { mutableStateOf<String?>(null) }
+    var maxMinutes by remember { mutableStateOf<Int?>(null) }
+    var mineOnly by remember { mutableStateOf(false) }
+    var pantryOnly by remember { mutableStateOf(false) }
+    var hideSaved by remember { mutableStateOf(false) }
+    var showFilters by remember { mutableStateOf(false) }
+
+    val cuisines = items.map { it.recipe.cuisine }.filter { it != "Any" }.distinct().sorted()
+    val activeCuisine = cuisineFilter?.takeIf { it in cuisines }
+    val diff = difficulty
+    val maxM = maxMinutes
+    val q = query.trim()
+
+    var filtered = items.filter { s ->
+        val r = s.recipe
+        (activeCuisine == null || r.cuisine == activeCuisine) &&
+                (diff == null || r.difficulty.equals(diff, ignoreCase = true)) &&
+                (maxM == null || (s.minutes ?: Int.MAX_VALUE) <= maxM) &&
+                (!mineOnly || s.authorId == myUid) &&
+                (!hideSaved || saved.none { it.key == r.key }) &&
+                (!pantryOnly || matchCount(r, pantry) > 0) &&
+                (q.isEmpty() ||
+                        r.title.contains(q, ignoreCase = true) ||
+                        r.cuisine.contains(q, ignoreCase = true) ||
+                        s.authorName.contains(q, ignoreCase = true) ||
+                        r.ingredients.any { it.contains(q, ignoreCase = true) })
+    }
+    if (pantryOnly) filtered = filtered.sortedByDescending { matchCount(it.recipe, pantry) }
+
+    val activeFilters = listOf(
+        activeCuisine != null, diff != null, maxM != null, mineOnly, pantryOnly, hideSaved
+    ).count { it }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp)
+    ) {
+        ScreenHeader(onBack = onBack)
+        Spacer(Modifier.height(22.dp))
+        Text(
+            "Community",
+            color = RpInk,
+            fontSize = 38.sp,
+            lineHeight = 38.sp,
+            letterSpacing = (-1.5).sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Recipes shared by other cooks. Save the ones you like.",
+            color = RpMuted,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium
+        )
+        Spacer(Modifier.height(16.dp))
+        SearchField(query, { query = it }, "Search title, cuisine, ingredient or cook")
+        Spacer(Modifier.height(12.dp))
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            CuisineChip("Newest", sort == CommunityRepo.Sort.NEWEST, { onSort(CommunityRepo.Sort.NEWEST) })
+            CuisineChip("Most saved", sort == CommunityRepo.Sort.MOST_SAVED, { onSort(CommunityRepo.Sort.MOST_SAVED) })
+            CuisineChip(
+                if (activeFilters > 0) "Filters ($activeFilters)" else "Filters",
+                showFilters || activeFilters > 0,
+                { showFilters = !showFilters }
+            )
+            CuisineChip("Refresh", false, onRefresh)
+        }
+
+        if (showFilters) {
+            Spacer(Modifier.height(16.dp))
+            SectionLabel("CUISINE")
+            Spacer(Modifier.height(8.dp))
+            if (cuisines.isEmpty()) {
+                Text("No cuisines yet.", color = RpMuted, fontSize = 13.sp)
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CuisineChip("All", activeCuisine == null, { cuisineFilter = null })
+                    cuisines.forEach { c -> CuisineChip(c, activeCuisine == c, { cuisineFilter = c }) }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            SectionLabel("DIFFICULTY")
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CuisineChip("Any", diff == null, { difficulty = null })
+                listOf("Easy", "Medium", "Hard").forEach { d ->
+                    CuisineChip(d, diff.equals(d, ignoreCase = true), { difficulty = d })
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            SectionLabel("TIME")
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CuisineChip("Any", maxM == null, { maxMinutes = null })
+                listOf(15, 30, 60).forEach { m -> CuisineChip("Under $m min", maxM == m, { maxMinutes = m }) }
+            }
+            Spacer(Modifier.height(14.dp))
+            SectionLabel("MORE")
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CuisineChip("Uses my ingredients", pantryOnly, { pantryOnly = !pantryOnly })
+                CuisineChip("Hide saved", hideSaved, { hideSaved = !hideSaved })
+                CuisineChip("My shares", mineOnly, { mineOnly = !mineOnly })
+            }
+            if (activeFilters > 0) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Clear all filters",
+                    color = RpTomato,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.clickable {
+                        cuisineFilter = null; difficulty = null; maxMinutes = null
+                        mineOnly = false; pantryOnly = false; hideSaved = false
+                    }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        when {
+            isLoading && items.isEmpty() -> Row(
+                Modifier.fillMaxWidth().padding(top = 24.dp),
+                horizontalArrangement = Arrangement.Center
+            ) { CircularProgressIndicator(color = RpTomato, strokeWidth = 3.dp) }
+            error != null -> Text(error, color = RpTomato, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            filtered.isEmpty() -> Text(
+                if (items.isEmpty()) "Nothing shared yet. Open Saved and tap Share on a recipe to be the first."
+                else "No recipes match those filters.",
+                color = RpMuted,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium
+            )
+            else -> Text(
+                "${filtered.size} ${if (filtered.size == 1) "recipe" else "recipes"}",
+                color = RpMuted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        filtered.forEachIndexed { index, item ->
+            val isSaved = saved.any { it.key == item.recipe.key }
+            val mine = item.authorId == myUid
+            RecipeCard(
+                recipe = item.recipe,
+                userIngredients = pantry,
+                matched = matchCount(item.recipe, pantry),
+                total = pantry.size,
+                featured = false,
+                tileColor = tileColors[index % tileColors.size],
+                actionLabel = if (isSaved) "Saved" else "Save",
+                actionFilled = isSaved,
+                onAction = { onSave(item) },
+                secondaryLabel = if (mine) "Unshare" else null,
+                onSecondary = { onUnshare(item) },
+                byline = "${if (mine) "You" else item.authorName} · ${item.saves} ${if (item.saves == 1L) "save" else "saves"}"
+            )
         }
     }
 }

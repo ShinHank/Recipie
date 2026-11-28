@@ -1,33 +1,30 @@
 package com.example.recipie
 
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import com.google.firebase.Firebase
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.generationConfig
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * Everything that talks to Gemini lives here. It calls the public Gemini REST API directly with an
- * AI Studio key (no Firebase / App Check). Built for the FREE tier:
+ * Everything that talks to Gemini lives here. It goes through Firebase AI Logic (Gemini Developer API
+ * backend), so there is NO API key in the app: the key lives in your Firebase project and the app is
+ * authenticated with google-services.json + Firebase App Check.
  *  - ONE request returns every recipe of a batch (the free tier counts requests, not recipes).
  *  - Failures are classified, so the UI can say something useful instead of showing raw API text.
  *  - Per-minute limits are waited out once; per-day limits are never retried (it would only waste quota).
- *
- * The key comes from BuildConfig.GEMINI_API_KEY (set in local.properties). It is embedded in the APK,
- * so this is for personal / sideloaded use only.
  */
 object RecipeAi {
     /** The one model used for every request. */
     private const val MODEL = "gemini-3.1-flash-lite"
 
-    private const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models"
     private const val MAX_ATTEMPTS = 2
     private const val MAX_AUTO_WAIT_MS = 30_000L
 
@@ -40,9 +37,6 @@ object RecipeAi {
         val retryAfterMs: Long = 0
     ) : Exception(message)
 
-    /** Raw HTTP failure, turned into an [AiException] by [classify]. */
-    private class HttpFailure(val code: Int, message: String) : Exception(message)
-
     /** One request -> up to [angles].size recipes. Throws [AiException]. */
     suspend fun generate(
         ingredients: List<String>,
@@ -51,9 +45,6 @@ object RecipeAi {
         avoidTitles: List<String>,
         maxIngredients: Int = 6
     ): List<Recipe> {
-        if (BuildConfig.GEMINI_API_KEY.isBlank()) {
-            throw AiException(Kind.API_KEY, "Missing API key")
-        }
         val prompt = buildPrompt(ingredients, cuisine, angles, avoidTitles, maxIngredients)
         return generateWithRetry(MODEL, prompt, angles.size, cuisine)
     }
@@ -63,7 +54,7 @@ object RecipeAi {
         while (true) {
             attempt++
             try {
-                val text = withContext(Dispatchers.IO) { post(model, prompt, count) }
+                val text = post(model, prompt, count)
                 return parse(text, cuisine)
             } catch (e: CancellationException) {
                 throw e
@@ -80,46 +71,20 @@ object RecipeAi {
         }
     }
 
-    /** Blocking HTTPS call. Returns the model's text. Run on Dispatchers.IO. */
-    private fun post(model: String, prompt: String, count: Int): String {
-        val generationConfig = JSONObject()
-            .put("responseMimeType", "application/json")
-            // ~300 tokens per short recipe, plus headroom. Hard cap keeps usage predictable.
-            .put("maxOutputTokens", 350 * count + 150)
-            .put("temperature", 0.9)
-        val body = JSONObject()
-            .put(
-                "contents",
-                JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))
-            )
-            .put("generationConfig", generationConfig)
-
-        val conn = URL("$ENDPOINT/$model:generateContent").openConnection() as HttpURLConnection
-        try {
-            conn.requestMethod = "POST"
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 60_000
-            conn.doOutput = true
-            conn.setRequestProperty("Content-Type", "application/json")
-            conn.setRequestProperty("x-goog-api-key", BuildConfig.GEMINI_API_KEY)
-            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                val raw = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                val msg = runCatching { JSONObject(raw).getJSONObject("error").getString("message") }
-                    .getOrDefault(raw.take(300))
-                throw HttpFailure(code, msg)
+    /** Calls Gemini through Firebase AI Logic. Returns the model's text. */
+    private suspend fun post(model: String, prompt: String, count: Int): String {
+        val generativeModel = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+            modelName = model,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                // ~300 tokens per short recipe, plus headroom. Hard cap keeps usage predictable.
+                maxOutputTokens = 350 * count + 150
+                temperature = 0.9f
             }
-            val raw = conn.inputStream.bufferedReader().use { it.readText() }
-            val parts = JSONObject(raw)
-                .optJSONArray("candidates")?.optJSONObject(0)
-                ?.optJSONObject("content")?.optJSONArray("parts")
-                ?: throw AiException(Kind.BAD_RESPONSE, "Empty response")
-            return (0 until parts.length()).joinToString("") { parts.optJSONObject(it)?.optString("text").orEmpty() }
-        } finally {
-            conn.disconnect()
-        }
+        )
+        val text = generativeModel.generateContent(prompt).text
+        if (text.isNullOrBlank()) throw AiException(Kind.BAD_RESPONSE, "Empty response")
+        return text
     }
 
     private fun buildPrompt(
@@ -173,7 +138,8 @@ object RecipeAi {
     private fun classify(e: Exception): AiException {
         val msg = e.message.orEmpty()
         val lower = msg.lowercase(Locale.ROOT)
-        val code = (e as? HttpFailure)?.code ?: 0
+        // The Firebase SDK reports HTTP status in the message, e.g. "Server error: 429" / "403".
+        val code = Regex("\\b(4\\d\\d|5\\d\\d)\\b").find(msg)?.value?.toIntOrNull() ?: 0
         val retryMs = parseRetryDelayMs(msg)
         return when {
             code == 429 || "quota" in lower || "resource_exhausted" in lower -> {
@@ -185,7 +151,8 @@ object RecipeAi {
                     AiException(Kind.RATE_LIMITED, msg, if (retryMs > 0) retryMs else 15_000L)
                 }
             }
-            code == 401 || code == 403 || "api key" in lower || "api_key" in lower ->
+            code == 401 || code == 403 || "api key" in lower || "api_key" in lower ||
+                "app check" in lower || "permission" in lower ->
                 AiException(Kind.API_KEY, msg)
             e is IOException -> AiException(Kind.NETWORK, "${e.javaClass.simpleName}: $msg")
             code in 500..599 -> AiException(Kind.OVERLOADED, "Google server error $code: $msg")
@@ -214,7 +181,7 @@ object RecipeAi {
             "Free daily AI limit reached. It resets around ${clock(System.currentTimeMillis() + e.retryAfterMs)}. " +
                     "Saved recipes and web search still work."
         Kind.RATE_LIMITED -> "Too many requests too fast. Wait ${(e.retryAfterMs / 1000).coerceAtLeast(5)}s and try again."
-        Kind.API_KEY -> "API key missing or rejected. Check GEMINI_API_KEY in local.properties."
+        Kind.API_KEY -> "Firebase rejected the request. Check google-services.json, that Firebase AI Logic is enabled, and App Check (add the debug token in debug builds)."
         Kind.OVERLOADED -> "Google's AI is busy right now. Wait a minute and try again."
         Kind.NETWORK -> "Couldn't reach the AI (${e.message?.take(140)}). Try again."
         Kind.BAD_RESPONSE -> "The AI gave an unreadable answer. Try again."
