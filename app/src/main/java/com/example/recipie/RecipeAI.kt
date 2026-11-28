@@ -49,12 +49,13 @@ object RecipeAi {
         cuisine: String,
         angles: List<String>,
         avoidTitles: List<String>,
-        maxIngredients: Int = 6
+        maxIngredients: Int = 6,
+        tastes: List<String> = emptyList()
     ): List<Recipe> {
         if (BuildConfig.GEMINI_API_KEY.isBlank()) {
             throw AiException(Kind.API_KEY, "Missing API key")
         }
-        val prompt = buildPrompt(ingredients, cuisine, angles, avoidTitles, maxIngredients)
+        val prompt = buildPrompt(ingredients, cuisine, angles, avoidTitles, maxIngredients, tastes)
         return generateWithRetry(MODEL, prompt, angles.size, cuisine)
     }
 
@@ -127,16 +128,24 @@ object RecipeAi {
         cuisine: String,
         angles: List<String>,
         avoidTitles: List<String>,
-        maxIngredients: Int = 6
+        maxIngredients: Int = 6,
+        tastes: List<String> = emptyList()
     ): String {
         val cuisineLine = if (cuisine == "Any") "" else "All recipes must be authentic $cuisine cuisine.\n"
+        val tasteFormatted = when {
+            tastes.isEmpty() -> ""
+            tastes.size == 1 -> tastes[0]
+            tastes.size == 2 -> "${tastes[0]} & ${tastes[1]}"
+            else -> tastes.dropLast(1).joinToString(", ") + " & " + tastes.last()
+        }
+        val tasteLine = if (tasteFormatted.isEmpty()) "" else "Taste Preference: All recipes must feature a $tasteFormatted flavor profile.\n"
         val avoidLine = if (avoidTitles.isEmpty()) "" else "Do NOT repeat: ${avoidTitles.joinToString("; ")}.\n"
         val styles = angles.mapIndexed { i, a -> "${i + 1}) $a" }.joinToString(", ")
         return """
             ${angles.size} different recipes from: ${ingredients.joinToString(", ")} (salt, oil, water allowed).
             Styles, one each: $styles.
             MaxIngredients: Each recipe must use at most $maxIngredients total ingredients.
-            ${cuisineLine}${avoidLine}Do as many steps as needed but limit to maximum of two sentences per step.
+            ${cuisineLine}${tasteLine}${avoidLine}Do as many steps as needed but limit to maximum of two sentences per step.
             Put a time on steps so the user know how long exactly it will take, make the time consistent so it sums up to the total amount of time.
             Don't put number on steps, it's already automated.
             If possible put a heat setting or level. example: low, medium, high heat/ degrees if oven.
