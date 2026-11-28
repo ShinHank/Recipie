@@ -8,6 +8,17 @@ val BASE_CUISINES = listOf(
     "Any", "Chinese", "Japanese", "Italian", "Korean", "Thai",
     "Indian", "Mexican", "French", "Mediterranean", "American"
 )
+/** Real cuisines the AI may assign to a specific dish when none of the user's own cuisines fits. */
+val KNOWN_CUISINES = listOf(
+    "Chinese", "Japanese", "Korean", "Thai", "Vietnamese", "Filipino", "Indonesian", "Malaysian", "Singaporean",
+    "Indian", "Pakistani", "Bangladeshi", "Sri Lankan", "Nepalese", "Burmese", "Cambodian", "Taiwanese",
+    "Italian", "French", "Spanish", "Portuguese", "Greek", "German", "British", "Irish", "Polish", "Russian",
+    "Hungarian", "Swedish", "Dutch", "Belgian", "Swiss", "Turkish", "Lebanese", "Persian", "Israeli", "Moroccan",
+    "Egyptian", "Ethiopian", "Nigerian", "South African", "Mexican", "Peruvian", "Brazilian", "Argentinian",
+    "Colombian", "Cuban", "Caribbean", "Jamaican", "American", "Cajun", "Tex-Mex", "Canadian", "Australian",
+    "Mediterranean", "Middle Eastern", "Georgian", "Uzbek", "Mongolian", "Hawaiian"
+)
+
 /** Recipes returned by ONE API request. The free tier counts requests, so bigger batches = more recipes per day. */
 const val RECIPES_PER_REQUEST = 2
 
@@ -98,6 +109,28 @@ fun cleanIngredientName(raw: String): String {
     if (text.isBlank()) return raw.trim()
 
     return text.replaceFirstChar { it.lowercase(Locale.ROOT) }
+}
+
+private val CART_FILLER_WORDS = setOf(
+    "a", "an", "some", "few", "large", "medium", "small", "big", "fresh", "freshly", "ripe", "whole",
+    "boneless", "skinless", "finely", "roughly", "thinly", "coarsely", "chopped", "diced", "minced",
+    "sliced", "grated", "crushed", "peeled", "cooked", "raw", "extra", "good", "quality", "of"
+)
+
+/** Short shopping-list name: "2 tbsp finely chopped fresh ginger, peeled (optional)" -> "Ginger". */
+fun simpleCartName(raw: String): String {
+    var text = raw.trim()
+    text = text.replace(Regex("\\(.*?\\)"), " ")
+    text = text.split(',', ';', ':').first()
+    text = text.split(Regex("\\s+(?:-|–|—|for|to taste|or|plus|divided|optional)\\b", RegexOption.IGNORE_CASE)).first()
+    text = cleanIngredientName(text)
+    val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }.toMutableList()
+    while (words.size > 1 && words.first().lowercase(Locale.ROOT) in CART_FILLER_WORDS) words.removeAt(0)
+    val cleaned = words.filter { it.lowercase(Locale.ROOT) !in CART_FILLER_WORDS }
+        .ifEmpty { words }
+        .joinToString(" ").trim()
+    val result = cleaned.ifBlank { raw.trim() }
+    return result.replaceFirstChar { it.uppercase(Locale.ROOT) }
 }
 
 fun isIngredientAvailable(ingredientName: String, userIngredients: List<String>): Boolean {

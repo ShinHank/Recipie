@@ -52,20 +52,57 @@ object RecipeAi {
         return generateWithRetry(MODEL, prompt, angles.size, cuisine, restrictions)
     }
 
+    /**
+     * One recipe for a specific dish the user named. Ignores the pantry entirely and may use any
+     * ingredient the dish really needs. Dietary restrictions still apply. Throws [AiException].
+     */
+    suspend fun generateDish(
+        dish: String,
+        avoidTitles: List<String>,
+        restrictions: List<String>,
+        cuisines: List<String> = emptyList()
+    ): List<Recipe> {
+        val cuisineLine = "Also set \"cuisine\": pick the single best match from this list: ${cuisines.joinToString(", ")}. " +
+            "If none of them fits, give the real, commonly recognised cuisine the dish originates from (e.g. \"Filipino\"). " +
+            "Use \"Any\" only if the dish truly belongs to no particular cuisine. Never invent a cuisine.\n"
+        val avoidLine = if (avoidTitles.isEmpty()) "" else
+            "Give a noticeably different version from these: ${avoidTitles.joinToString("; ")}.\n"
+        val restrictionLine = if (restrictions.isEmpty()) "" else
+            "STRICT dietary restrictions. NEVER use these or anything made from them: ${restrictions.joinToString(", ")}. " +
+                "If the dish normally contains one, adapt it with a suitable substitute.\n"
+        val prompt = """
+            One recipe for this dish: "${dish.trim().take(80)}".
+            Make a real, authentic version of the dish. You are NOT limited to any particular ingredients: list every ingredient the dish genuinely needs, including staples and seasonings.
+            Don't use rare or hard-to-find ingredients when a common one works.
+            Ingredient lines must be short: quantity + plain ingredient name only (e.g. "2 tbsp soy sauce", "1 onion"). No prep notes, adjectives or alternatives in the ingredient line; put chopping/prep in the steps.
+            ${cuisineLine}${avoidLine}${restrictionLine}Do as many steps as needed but limit to maximum of two sentences per step.
+            Put a time on steps so the user knows how long it will take, consistent so it sums up to the total time.
+            Don't put numbers on steps, it's already automated.
+            If possible put a heat setting or level, e.g. low, medium, high heat / degrees if oven.
+            Don't include recipes that need professional handling, such as ones that might be poisonous when handled wrongly.
+            If the input is not a real food or dish, return {"recipes":[]}.
+            JSON only: {"recipes":[{"title":"string","time":"string","difficulty":"Easy|Medium|Hard","cuisine":"string","ingredients":["string"],"steps":["string"]}]}
+        """.trimIndent()
+        // A full dish with every ingredient needs more room than a short pantry recipe.
+        return generateWithRetry(MODEL, prompt, 1, "Any", restrictions, tokenUnits = 3, dishCuisines = cuisines)
+    }
+
     private suspend fun generateWithRetry(
         model: String,
         prompt: String,
         count: Int,
         cuisine: String,
-        restrictions: List<String>
+        restrictions: List<String>,
+        tokenUnits: Int = count,
+        dishCuisines: List<String>? = null
     ): List<Recipe> {
         var attempt = 0
         while (true) {
             attempt++
             try {
-                val text = post(model, prompt, count)
+                val text = post(model, prompt, tokenUnits)
                 // Safety net: drop any recipe that still lists a restricted ingredient.
-                val safe = parse(text, cuisine).filterNot { r -> r.ingredients.any { isRestricted(it, restrictions) } }
+                val safe = parse(text, cuisine, dishCuisines).filterNot { r -> r.ingredients.any { isRestricted(it, restrictions) } }
                 if (safe.isEmpty()) throw AiException(Kind.BAD_RESPONSE, "Recipes contained restricted ingredients")
                 return safe
             } catch (e: CancellationException) {
@@ -127,6 +164,7 @@ object RecipeAi {
             Don't put number on steps, it's already automated.
             If possible put a heat setting or level. example: low, medium, high heat/ degrees if oven.
             Try to not always have a missing ingredients. 
+            Ingredient lines must be short: quantity + plain ingredient name only (e.g. "2 tbsp soy sauce", "1 onion"). No prep notes, adjectives or alternatives in the ingredient line; put chopping/prep in the steps.
             Max Ingredients doesn't mean you need that many, it means you can go that many but its not a must to be that exact amount.
             Remember to not include recipes that needed professional handling such as recipes that might be poisonous when handled wrongly.
             You may find recipes for rare ingredients but you must not add rare missing ingredients.
@@ -134,7 +172,17 @@ object RecipeAi {
         """.trimIndent()
     }
 
-    private fun parse(text: String, cuisine: String): List<Recipe> {
+    /**
+ * Maps the AI's cuisine to one that really exists: the user's own cuisines first, then a built-in list of
+ * real cuisines. Anything else (invented or misspelled) becomes "Any", so the filters stay clean.
+ */
+internal fun resolveCuisine(raw: String, available: List<String>): String {
+    val name = raw.trim().removeSuffix(" cuisine").removeSuffix(" Cuisine").trim()
+    if (name.isEmpty() || name.equals("any", true)) return "Any"
+    return (available + KNOWN_CUISINES).firstOrNull { it.equals(name, ignoreCase = true) } ?: "Any"
+}
+
+private fun parse(text: String, cuisine: String, dishCuisines: List<String>? = null): List<Recipe> {
         val array: JSONArray = try {
             val start = text.indexOf('{')
             val end = text.lastIndexOf('}')
@@ -149,7 +197,11 @@ object RecipeAi {
         }
         val recipes = (0 until array.length())
             .mapNotNull { array.optJSONObject(it) }
-            .map { Recipe.fromJson(it).copy(cuisine = cuisine) }
+            .map { item ->
+                val base = Recipe.fromJson(item)
+                if (dishCuisines != null) base.copy(cuisine = resolveCuisine(item.optString("cuisine", ""), dishCuisines))
+                else base.copy(cuisine = cuisine)
+            }
             .filter { it.title.isNotBlank() && it.ingredients.isNotEmpty() }
         if (recipes.isEmpty()) throw AiException(Kind.BAD_RESPONSE, "No usable recipes")
         return recipes

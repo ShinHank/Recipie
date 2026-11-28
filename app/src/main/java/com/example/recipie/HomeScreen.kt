@@ -57,7 +57,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.runtime.LaunchedEffect
@@ -85,6 +89,9 @@ internal fun HomeScreen(
     onMaxIngredientsChange: (Int) -> Unit,
     selectedTastes: List<String>,
     onToggleTaste: (String) -> Unit,
+    customTastes: List<String>,
+    onAddTaste: (String) -> Unit,
+    onRemoveTaste: (String) -> Unit,
     difficulty: String,
     onDifficulty: (String) -> Unit,
     dietaryRestrictions: List<DietaryItem>,
@@ -99,9 +106,13 @@ internal fun HomeScreen(
     onOpenSaved: () -> Unit,
     onOpenCart: () -> Unit,
     onOpenCommunity: () -> Unit,
+    accountName: String?,
+    signedIn: Boolean,
+    onOpenAccount: () -> Unit,
     isLoading: Boolean,
     error: String?,
     onFind: () -> Unit,
+    onCookDish: (String) -> Unit,
     onWeb: () -> Unit
 ) {
     var pantryQuery by remember { mutableStateOf("") }
@@ -115,8 +126,13 @@ internal fun HomeScreen(
     var showSearchRestriction by remember { mutableStateOf(false) }
     var showMenuRestriction by remember { mutableStateOf(false) }
 
+    val haptics = LocalHapticFeedback.current
     var showCustom by remember { mutableStateOf(false) }
     var customInput by remember { mutableStateOf("") }
+    var dishInput by remember { mutableStateOf("") }
+    var showDish by remember { mutableStateOf(false) }
+    var showCustomTaste by remember { mutableStateOf(false) }
+    var customTasteInput by remember { mutableStateOf("") }
     val chipColors = listOf(RpMustard, RpMint, RpPeach)
 
     var bottomBarHeightPx by remember { mutableStateOf(0) }
@@ -135,7 +151,7 @@ internal fun HomeScreen(
                     .fillMaxWidth()
                     .background(RpTomato, RoundedCornerShape(bottomStart = 40.dp, bottomEnd = 40.dp))
                     .statusBarsPadding()
-                    .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 44.dp)
+                    .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 44.dp)
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -146,7 +162,8 @@ internal fun HomeScreen(
                         painter = painterResource(id = R.drawable.wordmark_on_tomato),
                         contentDescription = "recipie",
                         modifier = Modifier
-                            .height(34.dp),
+                            .height(34.dp)
+                            .offset(y = (-2).dp),
                         contentScale = ContentScale.Fit
                     )
                     Row(
@@ -191,17 +208,20 @@ internal fun HomeScreen(
                                     Modifier
                                         .align(Alignment.TopEnd)
                                         .offset(x = 5.dp, y = (-5).dp)
-                                        .size(18.dp)
+                                        .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
                                         .clip(CircleShape)
                                         .background(RpMustard)
-                                        .border(1.5.dp, RpInk, CircleShape),
+                                        .border(1.5.dp, RpInk, CircleShape)
+                                        .padding(horizontal = 4.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         "$unboughtCount",
                                         color = RpInk,
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.ExtraBold
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -228,32 +248,63 @@ internal fun HomeScreen(
                                     Modifier
                                         .align(Alignment.TopEnd)
                                         .offset(x = 5.dp, y = (-5).dp)
-                                        .size(18.dp)
+                                        .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
                                         .clip(CircleShape)
                                         .background(RpMustard)
-                                        .border(1.5.dp, RpInk, CircleShape),
+                                        .border(1.5.dp, RpInk, CircleShape)
+                                        .padding(horizontal = 4.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         "${saved.size}",
                                         color = RpInk,
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.ExtraBold
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(28.dp))
-                Text(
-                    "What's in your fridge?",
-                    color = Color.White,
-                    fontSize = 30.sp,
-                    lineHeight = 32.sp,
-                    letterSpacing = (-0.5).sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
+                Spacer(Modifier.height(24.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        "What's in your fridge?",
+                        color = Color.White,
+                        fontSize = 30.sp,
+                        lineHeight = 32.sp,
+                        letterSpacing = (-0.5).sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Box(
+                        Modifier
+                            .widthIn(max = 130.dp)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (signedIn) RpMint else RpMustard)
+                            .border(1.5.dp, RpInk, RoundedCornerShape(18.dp))
+                            .clickable { onOpenAccount() }
+                            .semantics {
+                                contentDescription = if (signedIn) "Account" else "Sign in"
+                                role = Role.Button
+                            }
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            if (signedIn) (accountName ?: "Account") else "Sign in",
+                            color = RpInk,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
 
             // The input bar overlaps the bottom edge of the hero block.
@@ -424,7 +475,7 @@ internal fun HomeScreen(
                 Spacer(Modifier.height(10.dp))
                 if (pantry.isEmpty()) {
                     Text(
-                        "Nothing yet. Add a few ingredients — they stay here until you remove them.",
+                        "No ingredients yet.",
                         color = RpMuted,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
@@ -465,12 +516,20 @@ internal fun HomeScreen(
                                     item.on || editMode -> RpInk
                                     else -> RpOffText
                                 }
-                                val showCheck = item.on && !editMode
+                                val showCheck = item.on
                                 Box(
                                     Modifier
                                         .clip(shape)
                                         .background(bg)
                                         .border(1.5.dp, borderColor, shape)
+                                        .then(
+                                            if (editMode) Modifier
+                                            else Modifier.holdToActivate(1000L, item.name) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                editMode = true
+                                                selectedForDelete = setOf(item.name)
+                                            }
+                                        )
                                         .clickable {
                                             if (editMode) {
                                                 selectedForDelete = if (isSelectedForDelete) {
@@ -489,8 +548,13 @@ internal fun HomeScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         if (showCheck) {
-                                            RpIcon(RpIconKind.Check, RpInk, 15.dp)
-                                        } else if (restricted && !editMode) {
+                                            // Same slot in edit mode (empty unless selected) so chips never reflow.
+                                            if (editMode && !isSelectedForDelete) {
+                                                Spacer(Modifier.size(15.dp))
+                                            } else {
+                                                RpIcon(RpIconKind.Check, if (editMode) Color.White else RpInk, 15.dp)
+                                            }
+                                        } else if (restricted) {
                                             Text("🚫", fontSize = 12.sp)
                                         }
                                         Text(
@@ -503,15 +567,16 @@ internal fun HomeScreen(
                                 }
                             }
                         }
-                        if (editMode && selectedForDelete.isNotEmpty()) {
+                        if (editMode) {
+                            // Always present in edit mode (greyed until something is selected) so nothing jumps.
                             Spacer(Modifier.height(14.dp))
                             Box(
                                 Modifier
                                     .fillMaxWidth()
                                     .height(46.dp)
                                     .clip(RoundedCornerShape(23.dp))
-                                    .background(RpTomato)
-                                    .clickable {
+                                    .background(if (selectedForDelete.isEmpty()) RpMuted else RpTomato)
+                                    .clickable(enabled = selectedForDelete.isNotEmpty()) {
                                         onRemoveMany(selectedForDelete)
                                         selectedForDelete = emptySet()
                                         editMode = false
@@ -532,14 +597,7 @@ internal fun HomeScreen(
                 // ---- DIETARY RESTRICTIONS
                 Spacer(Modifier.height(26.dp))
                 SectionLabel("DIETARY RESTRICTIONS")
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Switch ON any food items or allergens to strictly exclude them from your recipes",
-                    color = RpMuted,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -552,7 +610,7 @@ internal fun HomeScreen(
                     Box(Modifier.weight(1f)) {
                         if (restrictionInput.isEmpty()) {
                             Text(
-                                "Add restriction (e.g. Pork, Peanuts, Beef)",
+                                "Add restriction",
                                 color = RpMuted,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium
@@ -675,7 +733,7 @@ internal fun HomeScreen(
 
                 if (dietaryRestrictions.isEmpty()) {
                     Text(
-                        "No restrictions added yet. Add items above to strictly exclude them.",
+                        "No restrictions yet.",
                         color = RpMuted,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
@@ -851,7 +909,7 @@ internal fun HomeScreen(
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
-                            SearchField(customInput, { customInput = it }, "e.g. Filipino, Peruvian, Ethiopian")
+                            SearchField(customInput, { customInput = it }, "Add your own cuisine")
                         }
                         Spacer(Modifier.width(8.dp))
                         Box(
@@ -875,7 +933,7 @@ internal fun HomeScreen(
                 // ---- COOKING DIFFICULTY
                 Spacer(Modifier.height(26.dp))
                 SectionLabel("COOKING DIFFICULTY")
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -909,33 +967,33 @@ internal fun HomeScreen(
                 // ---- TASTE PREFERENCE (Sweet, Salty, Sour, Bitter, Umami, Spicy)
                 Spacer(Modifier.height(26.dp))
                 SectionLabel("TASTE PREFERENCE")
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Pick any combination (e.g. Sweet + Sour for Sweet & Sour)",
-                    color = RpMuted,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TASTE_OPTIONS.forEach { taste ->
+                    (TASTE_OPTIONS + customTastes).forEach { taste ->
                         val selected = selectedTastes.contains(taste)
+                        val isCustomTaste = customTastes.contains(taste)
                         val shape = RoundedCornerShape(22.dp)
                         val bg = if (selected) RpMustard else Color.White
                         val borderColor = if (selected) RpInk else RpOffBorder
-                        val textColor = RpInk
-                        Box(
+                        Row(
                             Modifier
                                 .clip(shape)
                                 .background(bg)
-                                .border(1.5.dp, borderColor, shape)
-                                .clickable { onToggleTaste(taste) }
-                                .padding(horizontal = 14.dp, vertical = 9.dp)
+                                .border(1.5.dp, borderColor, shape),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
+                                Modifier
+                                    .clickable { onToggleTaste(taste) }
+                                    .padding(
+                                        start = 14.dp,
+                                        end = if (isCustomTaste) 6.dp else 14.dp,
+                                        top = 9.dp,
+                                        bottom = 9.dp
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -944,11 +1002,58 @@ internal fun HomeScreen(
                                 }
                                 Text(
                                     taste,
-                                    color = textColor,
+                                    color = RpInk,
                                     fontSize = 14.sp,
                                     fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold
                                 )
                             }
+                            if (isCustomTaste) {
+                                Box(
+                                    Modifier
+                                        .clickable { onRemoveTaste(taste) }
+                                        .padding(start = 4.dp, end = 12.dp, top = 9.dp, bottom = 9.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    RpIcon(RpIconKind.Close, RpMuted, 14.dp)
+                                }
+                            }
+                        }
+                    }
+                    val ownShape = RoundedCornerShape(22.dp)
+                    Box(
+                        Modifier
+                            .clip(ownShape)
+                            .background(if (showCustomTaste) RpMustard else Color.Transparent)
+                            .border(1.5.dp, if (showCustomTaste) RpInk else RpMuted, ownShape)
+                            .clickable { showCustomTaste = !showCustomTaste }
+                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                    ) {
+                        Text("+ Your own", color = RpInk, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+                if (showCustomTaste) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            SearchField(customTasteInput, { customTasteInput = it }, "Add your own taste")
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            Modifier
+                                .height(50.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(RpInk)
+                                .clickable {
+                                    if (customTasteInput.isNotBlank()) {
+                                        onAddTaste(customTasteInput)
+                                        customTasteInput = ""
+                                        showCustomTaste = false
+                                    }
+                                }
+                                .padding(horizontal = 20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Add", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                         }
                     }
                 }
@@ -956,7 +1061,7 @@ internal fun HomeScreen(
                 // ---- MAX INGREDIENTS
                 Spacer(Modifier.height(26.dp))
                 SectionLabel("MAX INGREDIENTS")
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -1019,6 +1124,48 @@ internal fun HomeScreen(
                     ) {
                         Text("2", color = RpMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Text("20", color = RpMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // ---- COOK A SPECIFIC DISH (optional, collapsed by default): ignores the pantry
+                Spacer(Modifier.height(26.dp))
+                val dishShape = RoundedCornerShape(22.dp)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(dishShape)
+                        .border(1.5.dp, RpMuted, dishShape)
+                        .clickable { showDish = !showDish }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Cook a specific dish",
+                        color = RpInk,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(if (showDish) "▴" else "▾", color = RpMuted, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                if (showDish) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            SearchField(dishInput, { dishInput = it.take(80) }, "e.g. Chicken adobo")
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            Modifier
+                                .height(50.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (dishInput.isBlank() || isLoading) RpMuted else RpTomato)
+                                .clickable(enabled = dishInput.isNotBlank() && !isLoading) { onCookDish(dishInput) }
+                                .padding(horizontal = 20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Cook", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                        }
                     }
                 }
             }
