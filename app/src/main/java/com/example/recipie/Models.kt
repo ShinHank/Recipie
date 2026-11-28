@@ -8,6 +8,17 @@ val BASE_CUISINES = listOf(
     "Any", "Chinese", "Japanese", "Italian", "Korean", "Thai",
     "Indian", "Mexican", "French", "Mediterranean", "American"
 )
+/** Real cuisines the AI may assign to a specific dish when none of the user's own cuisines fits. */
+val KNOWN_CUISINES = listOf(
+    "Chinese", "Japanese", "Korean", "Thai", "Vietnamese", "Filipino", "Indonesian", "Malaysian", "Singaporean",
+    "Indian", "Pakistani", "Bangladeshi", "Sri Lankan", "Nepalese", "Burmese", "Cambodian", "Taiwanese",
+    "Italian", "French", "Spanish", "Portuguese", "Greek", "German", "British", "Irish", "Polish", "Russian",
+    "Hungarian", "Swedish", "Dutch", "Belgian", "Swiss", "Turkish", "Lebanese", "Persian", "Israeli", "Moroccan",
+    "Egyptian", "Ethiopian", "Nigerian", "South African", "Mexican", "Peruvian", "Brazilian", "Argentinian",
+    "Colombian", "Cuban", "Caribbean", "Jamaican", "American", "Cajun", "Tex-Mex", "Canadian", "Australian",
+    "Mediterranean", "Middle Eastern", "Georgian", "Uzbek", "Mongolian", "Hawaiian"
+)
+
 /** Recipes returned by ONE API request. The free tier counts requests, so bigger batches = more recipes per day. */
 const val RECIPES_PER_REQUEST = 2
 

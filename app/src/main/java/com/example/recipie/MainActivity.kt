@@ -595,7 +595,7 @@ fun RecipeApp() {
         val avoidTitles = recipes.map { it.title }
         job = scope.launch {
             try {
-                val batch = RecipeAi.generateDish(name, avoidTitles, activeRestrictions)
+                val batch = RecipeAi.generateDish(name, avoidTitles, activeRestrictions, (BASE_CUISINES + customCuisines).filter { it != "Any" })
                 recipes = recipes + batch.filter { r -> recipes.none { it.key == r.key } }
                 lastSig = sig
                 store.saveLastBatch(sig, recipes)
