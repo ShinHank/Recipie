@@ -1,0 +1,383 @@
+package com.example.recipie
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.contentDescription
+
+@Composable
+internal fun SectionLabel(text: String) {
+    Text(
+        text,
+        color = RpMuted,
+        fontSize = 13.sp,
+        letterSpacing = 1.sp,
+        fontWeight = FontWeight.ExtraBold
+    )
+}
+
+@Composable
+internal fun CuisineChip(
+    label: String,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    onRemove: (() -> Unit)? = null
+) {
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        Modifier
+            .clip(shape)
+            .background(if (selected) RpInk else Color.Transparent)
+            .border(1.5.dp, if (selected) RpInk else RpMuted, shape),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            color = if (selected) Color.White else RpInk,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+            modifier = Modifier
+                .clickable { onSelect() }
+                .padding(
+                    start = 14.dp,
+                    end = if (onRemove != null) 6.dp else 14.dp,
+                    top = 8.dp,
+                    bottom = 8.dp
+                )
+        )
+        if (onRemove != null) {
+            Box(
+                Modifier
+                    .clickable { onRemove() }
+                    .padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                RpIcon(RpIconKind.Close, if (selected) Color.White else RpMuted, 14.dp)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ScreenHeader(onBack: () -> Unit, savedCount: Int? = null, onOpenSaved: () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .border(2.dp, RpInk, CircleShape)
+                .clickable { onBack() },
+            contentAlignment = Alignment.Center
+        ) {
+            Text("←", color = RpInk, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+        }
+        Spacer(Modifier.width(10.dp))
+        Image(
+            painter = painterResource(id = R.drawable.wordmark_on_cream),
+            contentDescription = "recipie",
+            modifier = Modifier
+                .height(34.dp),
+            contentScale = ContentScale.Fit
+        )
+        Spacer(Modifier.weight(1f))
+        if (savedCount != null) {
+            val shape = RoundedCornerShape(20.dp)
+            Box(
+                Modifier
+                    .clip(shape)
+                    .background(RpMint)
+                    .border(2.dp, RpInk, shape)
+                    .clickable { onOpenSaved() }
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text("Saved ($savedCount)", color = RpInk, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color.White)
+            .border(2.dp, RpInk, shape)
+            .padding(start = 16.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.weight(1f).padding(vertical = 13.dp)) {
+            if (value.isEmpty()) {
+                Text(placeholder, color = RpMuted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = TextStyle(color = RpInk, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                cursorBrush = SolidColor(RpInk),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (value.isNotEmpty()) {
+            Box(
+                Modifier
+                    .clickable { onChange("") }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                RpIcon(RpIconKind.Close, RpMuted, 16.dp)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RecipeCard(
+    recipe: Recipe,
+    userIngredients: List<String> = emptyList(),
+    matched: Int,
+    total: Int,
+    featured: Boolean,
+    tileColor: Color,
+    actionLabel: String,
+    actionFilled: Boolean,
+    onAction: () -> Unit,
+    secondaryLabel: String? = null,
+    onSecondary: () -> Unit = {},
+    byline: String? = null
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val minutes = minutesOf(recipe.time)
+    val fg = if (featured) Color.White else RpInk
+    val sub = if (featured) Color.White else RpMuted
+    val shape = RoundedCornerShape(if (featured) 28.dp else 24.dp)
+    val cuisineLabel = if (recipe.cuisine == "Any") "" else "${recipe.cuisine} · "
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp)
+            .clip(shape)
+            .background(if (featured) RpTomato else Color.White)
+            .then(if (featured) Modifier else Modifier.border(2.dp, RpInk, shape))
+            .clickable { expanded = !expanded }
+            .padding(if (featured) 22.dp else 14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!featured) {
+                Column(
+                    Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(tileColor),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        minutes?.toString() ?: "–",
+                        color = RpInk,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text("min", color = RpInk, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                Spacer(Modifier.width(14.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                if (featured) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(RpMustard)
+                            .padding(horizontal = 11.dp, vertical = 5.dp)
+                    ) {
+                        Text("Top pick", color = RpInk, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+                Text(
+                    recipe.title,
+                    color = fg,
+                    fontSize = if (featured) 27.sp else 18.sp,
+                    lineHeight = if (featured) 28.sp else 22.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (featured) "${cuisineLabel}Uses $matched of your $total ingredients · ${recipe.difficulty}"
+                    else "$cuisineLabel${recipe.difficulty} · ${recipe.ingredients.size} ingredients",
+                    color = sub,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                if (byline != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(byline, color = sub, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (featured) {
+                Spacer(Modifier.width(16.dp))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        minutes?.toString() ?: "–",
+                        color = Color.White,
+                        fontSize = 52.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text("min", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+        if (expanded) {
+            Spacer(Modifier.height(14.dp))
+            Text("Ingredients", color = fg, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.height(4.dp))
+            val (availableColor, missingColor) = if (featured) {
+                Color(0xFFA7F3D0) to Color(0xFFFFB4AB)
+            } else {
+                Color(0xFF2E7D32) to Color(0xFFD32F2F)
+            }
+            val (availableList, missingList) = recipe.ingredients.partition { item ->
+                userIngredients.any { userItem ->
+                    userItem.isNotBlank() && (item.contains(userItem, ignoreCase = true) || userItem.contains(item, ignoreCase = true))
+                }
+            }
+            if (userIngredients.isNotEmpty()) {
+                availableList.forEach {
+                    Text("• $it", color = availableColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+                missingList.forEach {
+                    Text("• $it", color = missingColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+            } else {
+                recipe.ingredients.forEach { Text("• $it", color = fg, fontSize = 13.sp) }
+            }
+            if (recipe.steps.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text("Directions", color = fg, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(4.dp))
+                recipe.steps.forEachIndexed { i, step ->
+                    Text("${i + 1}. $step", color = fg, fontSize = 13.sp, modifier = Modifier.padding(bottom = 3.dp))
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (expanded) "Tap to collapse" else "Tap for ingredients and steps",
+                color = sub,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            val pillShape = RoundedCornerShape(16.dp)
+            if (secondaryLabel != null) {
+                Box(
+                    Modifier
+                        .clip(pillShape)
+                        .border(1.5.dp, if (featured) Color.White else RpInk, pillShape)
+                        .clickable { onSecondary() }
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Text(secondaryLabel, color = fg, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                Spacer(Modifier.width(8.dp))
+            }
+            Box(
+                Modifier
+                    .clip(pillShape)
+                    .background(if (actionFilled) RpMustard else Color.Transparent)
+                    .border(1.5.dp, if (featured) Color.White else RpInk, pillShape)
+                    .clickable { onAction() }
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
+            ) {
+                Text(
+                    actionLabel,
+                    color = if (actionFilled) RpInk else fg,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        }
+    }
+}
+
+internal fun matchCount(recipe: Recipe, mine: List<String>): Int =
+    mine.count { m -> recipe.ingredients.any { it.contains(m, ignoreCase = true) } }
+
+internal fun minutesOf(time: String): Int? {
+    val hours = Regex("(\\d+)\\s*(?:hours|hour|hrs|hr|h)\\b", RegexOption.IGNORE_CASE)
+        .find(time)?.groupValues?.get(1)?.toIntOrNull()
+    val mins = Regex("(\\d+)\\s*(?:minutes|minute|mins|min|m)\\b", RegexOption.IGNORE_CASE)
+        .find(time)?.groupValues?.get(1)?.toIntOrNull()
+    if (hours != null || mins != null) return (hours ?: 0) * 60 + (mins ?: 0)
+    return Regex("\\d+").find(time)?.value?.toIntOrNull()
+}
+
+@Composable
+internal fun AuthField(value: String, onChange: (String) -> Unit, placeholder: String, password: Boolean = false) {
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color.White)
+            .border(2.dp, RpInk, shape)
+            .padding(horizontal = 16.dp, vertical = 13.dp)
+    ) {
+        if (value.isEmpty()) {
+            Text(placeholder, color = RpMuted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onChange,
+            singleLine = true,
+            textStyle = TextStyle(color = RpInk, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+            cursorBrush = SolidColor(RpInk),
+            visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = if (password) KeyboardType.Password else KeyboardType.Email,
+                imeAction = if (password) ImeAction.Done else ImeAction.Next
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
