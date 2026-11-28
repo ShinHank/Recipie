@@ -71,6 +71,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.Canvas
@@ -141,6 +142,40 @@ data class PantryItem(val name: String, val on: Boolean = true)
 
 /** A dietary restriction / allergen. [on] = currently active (forbidden from recipe generation). */
 data class DietaryItem(val name: String, val on: Boolean = true)
+
+/** An item in the Shopping Cart / Shopping List. */
+data class CartItem(val name: String, val bought: Boolean = false, val recipeTitle: String = "")
+
+fun cleanIngredientName(raw: String): String {
+    var text = raw.trim()
+    if (text.isBlank()) return raw
+
+    text = text.replace(Regex("\\(.*\\)"), "").trim()
+
+    val unitRegex = Regex(
+        "^(?i)[0-9½¼¾⅓⅔\\s/.-]+\\s*" +
+        "(?:tbsp|tablespoons|tablespoon|tsp|teaspoons|teaspoon|grams|gram|kg|g|mg|lbs|lb|pounds|pound|oz|ounces|ounce|ml|l|liters|liter|cups|cup|pinches|pinch|dashes|dash|cloves|clove|cans|can|handfuls|handful|pieces|piece|slices|slice|stalks|stalk|heads|head|bunches|bunch|sprigs|sprig)?\\s*" +
+        "(?:of)?\\s*",
+        RegexOption.IGNORE_CASE
+    )
+
+    text = text.replace(unitRegex, "").trim()
+    if (text.isBlank()) return raw.trim()
+
+    return text.replaceFirstChar { it.lowercase(Locale.ROOT) }
+}
+
+fun isIngredientAvailable(ingredientName: String, userIngredients: List<String>): Boolean {
+    val clean = ingredientName.trim().lowercase(Locale.ROOT)
+    if (clean.contains("water") || clean == "water") return true
+    if (userIngredients.isEmpty()) return false
+    return userIngredients.any { userItem ->
+        userItem.isNotBlank() && (
+            clean.contains(userItem.lowercase(Locale.ROOT)) ||
+            userItem.lowercase(Locale.ROOT).contains(clean)
+        )
+    }
+}
 
 private fun isRestricted(ingredientName: String, activeRestrictions: List<String>): Boolean {
     if (activeRestrictions.isEmpty()) return false
@@ -288,9 +323,25 @@ class Store(context: Context) {
         list.forEach { arr.put(JSONObject().put("name", it.name).put("on", it.on)) }
         prefs.edit().putString("dietary_restrictions", arr.toString()).apply()
     }
+
+    fun loadCart(): List<CartItem> = runCatching {
+        val arr = JSONArray(prefs.getString("cart_items", "[]"))
+        (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            CartItem(o.getString("name"), o.optBoolean("bought", false), o.optString("recipeTitle", ""))
+        }
+    }.getOrDefault(emptyList())
+
+    fun saveCart(list: List<CartItem>) {
+        val arr = JSONArray()
+        list.forEach {
+            arr.put(JSONObject().put("name", it.name).put("bought", it.bought).put("recipeTitle", it.recipeTitle))
+        }
+        prefs.edit().putString("cart_items", arr.toString()).apply()
+    }
 }
 
-private enum class Screen { Home, Results, Saved }
+private enum class Screen { Home, Results, Saved, Cart }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -318,17 +369,33 @@ fun RecipeApp() {
     var recipes by remember { mutableStateOf(lastBatch.second) }
     var lastSig by remember { mutableStateOf(lastBatch.first) }
     var blockedUntil by remember { mutableStateOf(store.loadBlockedUntil(BuildConfig.GEMINI_API_KEY.hashCode())) }
-    var screen by remember { mutableStateOf(Screen.Home) }
-    var savedReturn by remember { mutableStateOf(Screen.Home) }
     var isLoading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
+    var screenStack by remember { mutableStateOf(listOf(Screen.Home)) }
+    val currentScreen = screenStack.last()
+
+    fun navigateTo(newScreen: Screen) {
+        if (currentScreen != newScreen) {
+            screenStack = screenStack + newScreen
+        }
+    }
+
+    fun popBack() {
+        if (screenStack.size > 1) {
+            screenStack = screenStack.dropLast(1)
+        } else {
+            job?.cancel()
+            isLoading = false
+        }
+    }
     var cuisine by remember { mutableStateOf("Any") }
     var customCuisines by remember { mutableStateOf(store.loadCustomCuisines()) }
     var maxIngredients by remember { mutableStateOf(store.loadMaxIngredients()) }
     var selectedTastes by remember { mutableStateOf(store.loadTastes()) }
     var difficulty by remember { mutableStateOf(store.loadDifficulty()) }
     var dietaryRestrictions by remember { mutableStateOf(store.loadRestrictions()) }
+    var cart by remember { mutableStateOf(store.loadCart()) }
     var saved by remember { mutableStateOf(store.loadSavedRecipes()) }
 
     val active = pantry.filter { it.on }.map { it.name }
@@ -337,6 +404,94 @@ fun RecipeApp() {
     fun updatePantry(list: List<PantryItem>) {
         pantry = list
         store.savePantry(list)
+    }
+
+    fun addIngredients(raw: String) {
+        val parts = raw.split(',', '\n')
+            .map { cleanIngredientName(it) }
+            .filter { it.isNotEmpty() }
+        var list = pantry
+        var restrictedWarned = false
+        parts.forEach { name ->
+            val restricted = isRestricted(name, activeRestrictions)
+            if (restricted) restrictedWarned = true
+            val idx = list.indexOfFirst { it.name.equals(name, ignoreCase = true) }
+            list = if (idx >= 0) {
+                list.mapIndexed { i, item -> if (i == idx) item.copy(on = !restricted) else item }
+            } else {
+                list + PantryItem(name, on = !restricted)
+            }
+        }
+        if (parts.isNotEmpty()) updatePantry(list)
+        input = ""
+        error = if (restrictedWarned) "Restricted ingredients were added, but kept OFF due to active Dietary Restrictions." else null
+    }
+
+    fun toggleIngredient(name: String) {
+        val target = pantry.firstOrNull { it.name == name } ?: return
+        if (!target.on && isRestricted(name, activeRestrictions)) {
+            error = "\"$name\" cannot be turned ON because it is restricted under Dietary Restrictions."
+            return
+        }
+        error = null
+        updatePantry(pantry.map { if (it.name == name) it.copy(on = !it.on) else it })
+    }
+
+    fun removeIngredient(name: String) = updatePantry(pantry.filterNot { it.name == name })
+
+    fun removeIngredients(names: Set<String>) = updatePantry(pantry.filterNot { it.name in names })
+
+    fun setAllIngredients(on: Boolean) {
+        if (on) {
+            updatePantry(pantry.map { item ->
+                val restricted = isRestricted(item.name, activeRestrictions)
+                item.copy(on = !restricted)
+            })
+        } else {
+            updatePantry(pantry.map { it.copy(on = false) })
+        }
+    }
+
+    fun updateCart(list: List<CartItem>) {
+        cart = list
+        store.saveCart(list)
+    }
+
+    fun addToCart(recipe: Recipe) {
+        val missing = recipe.ingredients.filterNot { isIngredientAvailable(it, active) }
+        if (missing.isEmpty()) {
+            error = "All ingredients for \"${recipe.title}\" are already available!"
+            return
+        }
+        var newCart = cart
+        var addedCount = 0
+        missing.forEach { item ->
+            val existingIdx = newCart.indexOfFirst { it.name.equals(item, ignoreCase = true) }
+            if (existingIdx < 0) {
+                newCart = newCart + CartItem(name = item, bought = false, recipeTitle = recipe.title)
+                addedCount++
+            }
+        }
+        updateCart(newCart)
+        error = "Added $addedCount missing ${if (addedCount == 1) "ingredient" else "ingredients"} to Cart!"
+    }
+
+    fun toggleCartItemBought(item: CartItem) {
+        val nowBought = !item.bought
+        val updatedCart = cart.map { if (it.name == item.name && it.recipeTitle == item.recipeTitle) it.copy(bought = nowBought) else it }
+        updateCart(updatedCart)
+
+        if (nowBought) {
+            addIngredients(item.name)
+        }
+    }
+
+    fun removeCartItem(item: CartItem) {
+        updateCart(cart.filterNot { it.name == item.name && it.recipeTitle == item.recipeTitle })
+    }
+
+    fun clearBoughtCartItems() {
+        updateCart(cart.filterNot { it.bought })
     }
 
     fun updateRestrictions(list: List<DietaryItem>) {
@@ -399,50 +554,6 @@ fun RecipeApp() {
         store.saveTastes(list)
     }
 
-    fun addIngredients(raw: String) {
-        val parts = raw.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
-        var list = pantry
-        var restrictedWarned = false
-        parts.forEach { name ->
-            val restricted = isRestricted(name, activeRestrictions)
-            if (restricted) restrictedWarned = true
-            val idx = list.indexOfFirst { it.name.equals(name, ignoreCase = true) }
-            list = if (idx >= 0) {
-                list.mapIndexed { i, item -> if (i == idx) item.copy(on = !restricted) else item }
-            } else {
-                list + PantryItem(name, on = !restricted)
-            }
-        }
-        if (parts.isNotEmpty()) updatePantry(list)
-        input = ""
-        error = if (restrictedWarned) "Restricted ingredients were added, but kept OFF due to active Dietary Restrictions." else null
-    }
-
-    fun toggleIngredient(name: String) {
-        val target = pantry.firstOrNull { it.name == name } ?: return
-        if (!target.on && isRestricted(name, activeRestrictions)) {
-            error = "\"$name\" cannot be turned ON because it is restricted under Dietary Restrictions."
-            return
-        }
-        error = null
-        updatePantry(pantry.map { if (it.name == name) it.copy(on = !it.on) else it })
-    }
-
-    fun removeIngredient(name: String) = updatePantry(pantry.filterNot { it.name == name })
-
-    fun removeIngredients(names: Set<String>) = updatePantry(pantry.filterNot { it.name in names })
-
-    fun setAllIngredients(on: Boolean) {
-        if (on) {
-            updatePantry(pantry.map { item ->
-                val restricted = isRestricted(item.name, activeRestrictions)
-                item.copy(on = !restricted)
-            })
-        } else {
-            updatePantry(pantry.map { it.copy(on = false) })
-        }
-    }
-
     fun addCustomCuisine(raw: String) {
         val name = raw.trim().replaceFirstChar { it.uppercase() }
         if (name.isEmpty()) return
@@ -488,7 +599,7 @@ fun RecipeApp() {
         // Same ingredients + cuisine as the batch we already have: show it, spend no request.
         if (!more && recipes.isNotEmpty() && sig == lastSig) {
             error = null
-            screen = Screen.Results
+            navigateTo(Screen.Results)
             return
         }
         // Known to be over the daily limit: don't send requests that are certain to fail.
@@ -502,7 +613,7 @@ fun RecipeApp() {
         isLoading = true
         error = null
         if (!more) recipes = emptyList()
-        screen = Screen.Results
+        screenStack = listOf(Screen.Home, Screen.Results)
         val startAt = if (more) recipes.size else 0
         val angles = (0 until RECIPES_PER_REQUEST).map { RECIPE_ANGLES[(startAt + it) % RECIPE_ANGLES.size] }
         val avoidTitles = recipes.map { it.title }
@@ -550,11 +661,11 @@ fun RecipeApp() {
     fun goHome() {
         job?.cancel()
         isLoading = false
-        screen = Screen.Home
+        screenStack = listOf(Screen.Home)
     }
 
-    BackHandler(enabled = screen != Screen.Home) {
-        if (screen == Screen.Saved) screen = savedReturn else goHome()
+    BackHandler(enabled = screenStack.size > 1) {
+        popBack()
     }
 
     Box(
@@ -563,22 +674,35 @@ fun RecipeApp() {
             .background(RpCream)
             .imePadding()
     ) {
-        when (screen) {
+        when (currentScreen) {
+            Screen.Cart -> CartScreen(
+                cart = cart,
+                onToggleBought = { toggleCartItemBought(it) },
+                onRemoveItem = { removeCartItem(it) },
+                onClearBought = { clearBoughtCartItems() },
+                onAddItem = { name -> updateCart(cart + CartItem(name = name, bought = false, recipeTitle = "Custom")) },
+                onBack = { popBack() }
+            )
             Screen.Results -> ResultsScreen(
                 recipes = recipes,
                 ingredients = active,
                 saved = saved,
+                cartCount = cart.count { !it.bought },
                 isLoading = isLoading,
                 error = error,
                 onMore = { generate(more = true) },
                 onToggleSave = { toggleSave(it) },
-                onOpenSaved = { savedReturn = Screen.Results; screen = Screen.Saved },
-                onBack = { goHome() }
+                onAddToCart = { addToCart(it) },
+                onOpenSaved = { navigateTo(Screen.Saved) },
+                onOpenCart = { navigateTo(Screen.Cart) },
+                onBack = { popBack() }
             )
             Screen.Saved -> SavedScreen(
                 saved = saved,
+                activeKitchen = active,
                 onDelete = { toggleSave(it) },
-                onBack = { screen = savedReturn }
+                onAddToCart = { addToCart(it) },
+                onBack = { popBack() }
             )
             Screen.Home -> HomeScreen(
                 input = input,
@@ -608,7 +732,9 @@ fun RecipeApp() {
                 onRemoveManyRestrictions = { removeRestrictions(it) },
                 onSetAllRestrictions = { setAllRestrictions(it) },
                 saved = saved,
-                onOpenSaved = { savedReturn = Screen.Home; screen = Screen.Saved },
+                cart = cart,
+                onOpenSaved = { navigateTo(Screen.Saved) },
+                onOpenCart = { navigateTo(Screen.Cart) },
                 isLoading = isLoading,
                 error = error,
                 onFind = { generate() },
@@ -648,7 +774,9 @@ private fun HomeScreen(
     onRemoveManyRestrictions: (Set<String>) -> Unit,
     onSetAllRestrictions: (Boolean) -> Unit,
     saved: List<Recipe>,
+    cart: List<CartItem>,
     onOpenSaved: () -> Unit,
+    onOpenCart: () -> Unit,
     isLoading: Boolean,
     error: String?,
     onFind: () -> Unit,
@@ -701,37 +829,82 @@ private fun HomeScreen(
                             .height(34.dp),
                         contentScale = ContentScale.Fit
                     )
-                    Box(
-                        Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.White)
-                            .border(1.5.dp, RpInk, CircleShape)
-                            .clickable { onOpenSaved() }
-                            .semantics {
-                                contentDescription = "Saved recipes"
-                                role = Role.Button
-                            },
-                        contentAlignment = Alignment.Center
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RpIcon(RpIconKind.Bookmark, RpInk, 19.dp)
-                        if (saved.isNotEmpty()) {
+                        val unboughtCount = cart.count { !it.bought }
+                        Box(contentAlignment = Alignment.Center) {
                             Box(
                                 Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 4.dp, y = (-4).dp)
-                                    .size(18.dp)
+                                    .size(36.dp)
                                     .clip(CircleShape)
-                                    .background(RpMustard)
-                                    .border(1.5.dp, RpInk, CircleShape),
+                                    .background(Color.White)
+                                    .border(1.5.dp, RpInk, CircleShape)
+                                    .clickable { onOpenCart() }
+                                    .semantics {
+                                        contentDescription = "Shopping cart"
+                                        role = Role.Button
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    "${saved.size}",
-                                    color = RpInk,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
+                                RpIcon(RpIconKind.Cart, RpInk, 18.dp)
+                            }
+                            if (unboughtCount > 0) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 5.dp, y = (-5).dp)
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(RpMustard)
+                                        .border(1.5.dp, RpInk, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        "$unboughtCount",
+                                        color = RpInk,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
+                        }
+
+                        Box(contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                                    .border(1.5.dp, RpInk, CircleShape)
+                                    .clickable { onOpenSaved() }
+                                    .semantics {
+                                        contentDescription = "Saved recipes"
+                                        role = Role.Button
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                RpIcon(RpIconKind.Bookmark, RpInk, 19.dp)
+                            }
+                            if (saved.isNotEmpty()) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 5.dp, y = (-5).dp)
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(RpMustard)
+                                        .border(1.5.dp, RpInk, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        "${saved.size}",
+                                        color = RpInk,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
                             }
                         }
                     }
@@ -1662,7 +1835,13 @@ private fun CuisineChip(
 }
 
 @Composable
-private fun ScreenHeader(onBack: () -> Unit, savedCount: Int? = null, onOpenSaved: () -> Unit = {}) {
+private fun ScreenHeader(
+    onBack: () -> Unit,
+    savedCount: Int? = null,
+    onOpenSaved: () -> Unit = {},
+    cartCount: Int? = null,
+    onOpenCart: () -> Unit = {}
+) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
@@ -1678,22 +1857,36 @@ private fun ScreenHeader(onBack: () -> Unit, savedCount: Int? = null, onOpenSave
         Image(
             painter = painterResource(id = R.drawable.wordmark_on_cream),
             contentDescription = "recipie",
-            modifier = Modifier
-                .height(34.dp),
+            modifier = Modifier.height(34.dp),
             contentScale = ContentScale.Fit
         )
         Spacer(Modifier.weight(1f))
-        if (savedCount != null) {
-            val shape = RoundedCornerShape(20.dp)
-            Box(
-                Modifier
-                    .clip(shape)
-                    .background(RpMint)
-                    .border(2.dp, RpInk, shape)
-                    .clickable { onOpenSaved() }
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-                Text("Saved ($savedCount)", color = RpInk, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (cartCount != null) {
+                val shape = RoundedCornerShape(20.dp)
+                Box(
+                    Modifier
+                        .clip(shape)
+                        .background(RpMustard)
+                        .border(2.dp, RpInk, shape)
+                        .clickable { onOpenCart() }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text("Cart ($cartCount)", color = RpInk, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+            if (savedCount != null) {
+                val shape = RoundedCornerShape(20.dp)
+                Box(
+                    Modifier
+                        .clip(shape)
+                        .background(RpMint)
+                        .border(2.dp, RpInk, shape)
+                        .clickable { onOpenSaved() }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text("Saved ($savedCount)", color = RpInk, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                }
             }
         }
     }
@@ -1742,11 +1935,14 @@ private fun ResultsScreen(
     recipes: List<Recipe>,
     ingredients: List<String>,
     saved: List<Recipe>,
+    cartCount: Int,
     isLoading: Boolean,
     error: String?,
     onMore: () -> Unit,
     onToggleSave: (Recipe) -> Unit,
+    onAddToCart: (Recipe) -> Unit,
     onOpenSaved: () -> Unit,
+    onOpenCart: () -> Unit,
     onBack: () -> Unit
 ) {
     val tileColors = listOf(RpMustard, RpMint, RpPeach)
@@ -1778,7 +1974,7 @@ private fun ResultsScreen(
             .navigationBarsPadding()
             .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp)
     ) {
-        ScreenHeader(onBack = onBack, savedCount = saved.size, onOpenSaved = onOpenSaved)
+        ScreenHeader(onBack = onBack, savedCount = saved.size, onOpenSaved = onOpenSaved, cartCount = cartCount, onOpenCart = onOpenCart)
         Spacer(Modifier.height(22.dp))
         Text(
             if (isLoading) currentLoadingText else if (recipes.isEmpty()) "No recipes found" else "Ideas for tonight",
@@ -1811,7 +2007,8 @@ private fun ResultsScreen(
                 tileColor = tileColors[index % tileColors.size],
                 actionLabel = if (isSaved) "Saved" else "Save",
                 actionFilled = isSaved,
-                onAction = { onToggleSave(recipe) }
+                onAction = { onToggleSave(recipe) },
+                onAddToCart = { onAddToCart(recipe) }
             )
         }
         error?.let {
@@ -1846,7 +2043,9 @@ private fun ResultsScreen(
 @Composable
 private fun SavedScreen(
     saved: List<Recipe>,
+    activeKitchen: List<String>,
     onDelete: (Recipe) -> Unit,
+    onAddToCart: (Recipe) -> Unit,
     onBack: () -> Unit
 ) {
     val tileColors = listOf(RpMustard, RpMint, RpPeach)
@@ -1934,14 +2133,206 @@ private fun SavedScreen(
         filtered.forEachIndexed { index, recipe ->
             RecipeCard(
                 recipe = recipe,
-                matched = 0,
-                total = 0,
+                userIngredients = activeKitchen,
+                matched = matchCount(recipe, activeKitchen),
+                total = recipe.ingredients.size,
                 featured = false,
                 tileColor = tileColors[index % tileColors.size],
                 actionLabel = "Delete",
                 actionFilled = false,
-                onAction = { pendingDelete = recipe }
+                onAction = { pendingDelete = recipe },
+                onAddToCart = { onAddToCart(recipe) }
             )
+        }
+    }
+}
+
+@Composable
+private fun CartScreen(
+    cart: List<CartItem>,
+    onToggleBought: (CartItem) -> Unit,
+    onRemoveItem: (CartItem) -> Unit,
+    onClearBought: () -> Unit,
+    onAddItem: (String) -> Unit,
+    onBack: () -> Unit
+) {
+    var input by remember { mutableStateOf("") }
+    val unboughtCount = cart.count { !it.bought }
+    val boughtCount = cart.count { it.bought }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp)
+    ) {
+        ScreenHeader(onBack = onBack)
+        Spacer(Modifier.height(22.dp))
+        Text(
+            "Shopping Cart",
+            color = RpInk,
+            fontSize = 38.sp,
+            lineHeight = 38.sp,
+            letterSpacing = (-1.5).sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            if (unboughtCount == 0 && boughtCount == 0) "Your shopping list is empty"
+            else "$unboughtCount item${if (unboughtCount == 1) "" else "s"} left to buy · $boughtCount bought",
+            color = RpMuted,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium
+        )
+        Spacer(Modifier.height(16.dp))
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color.White)
+                .border(2.dp, RpInk, RoundedCornerShape(20.dp))
+                .padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.weight(1f)) {
+                if (input.isEmpty()) {
+                    Text(
+                        "Add item to cart...",
+                        color = RpMuted,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                BasicTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = RpInk, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                    cursorBrush = SolidColor(RpInk),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = {
+                        if (input.isNotBlank()) {
+                            onAddItem(input)
+                            input = ""
+                        }
+                    }),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Box(
+                Modifier
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(RpMustard)
+                    .clickable {
+                        if (input.isNotBlank()) {
+                            onAddItem(input)
+                            input = ""
+                        }
+                    }
+                    .padding(horizontal = 18.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Add", color = RpInk, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
+
+        if (cart.isEmpty()) {
+            Text(
+                "No items in your cart. Tap \"Add missing to Cart\" on any recipe or type items above.",
+                color = RpMuted,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium
+            )
+        } else {
+            cart.forEach { item ->
+                val shape = RoundedCornerShape(18.dp)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp)
+                        .clip(shape)
+                        .background(if (item.bought) RpMint else Color.White)
+                        .border(1.5.dp, if (item.bought) RpInk else RpOffBorder, shape)
+                        .clickable { onToggleBought(item) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(if (item.bought) RpInk else Color.Transparent)
+                            .border(2.dp, RpInk, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (item.bought) {
+                            RpIcon(RpIconKind.Check, Color.White, 14.dp)
+                        }
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            item.name,
+                            color = RpInk,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            textDecoration = if (item.bought) TextDecoration.LineThrough else TextDecoration.None
+                        )
+                        if (item.recipeTitle.isNotBlank()) {
+                            Text(
+                                "For: ${item.recipeTitle}",
+                                color = RpMuted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                    if (item.bought) {
+                        Text(
+                            "In Kitchen ✓",
+                            color = RpInk,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .size(32.dp)
+                            .clickable { onRemoveItem(item) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        RpIcon(RpIconKind.Close, RpMuted, 14.dp)
+                    }
+                }
+            }
+
+            if (boughtCount > 0) {
+                Spacer(Modifier.height(14.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(RpOff)
+                        .border(1.5.dp, RpOffBorder, RoundedCornerShape(24.dp))
+                        .clickable { onClearBought() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "Clear $boughtCount bought item${if (boughtCount == 1) "" else "s"}",
+                        color = RpInk,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
         }
     }
 }
@@ -1956,7 +2347,8 @@ private fun RecipeCard(
     tileColor: Color,
     actionLabel: String,
     actionFilled: Boolean,
-    onAction: () -> Unit
+    onAction: () -> Unit,
+    onAddToCart: (() -> Unit)? = null
 ) {
     var expanded by remember { mutableStateOf(false) }
     val minutes = minutesOf(recipe.time)
@@ -2046,19 +2438,37 @@ private fun RecipeCard(
                 Color(0xFF2E7D32) to Color(0xFFD32F2F)
             }
             val (availableList, missingList) = recipe.ingredients.partition { item ->
-                userIngredients.any { userItem ->
-                    userItem.isNotBlank() && (item.contains(userItem, ignoreCase = true) || userItem.contains(item, ignoreCase = true))
-                }
+                isIngredientAvailable(item, userIngredients)
             }
-            if (userIngredients.isNotEmpty()) {
-                availableList.forEach {
-                    Text("• $it", color = availableColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            availableList.forEach {
+                Text("• $it", color = availableColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+            missingList.forEach {
+                Text("• $it", color = missingColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+            if (onAddToCart != null && missingList.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (featured) Color.White else RpMustard)
+                        .border(1.5.dp, RpInk, RoundedCornerShape(16.dp))
+                        .clickable { onAddToCart() }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        RpIcon(RpIconKind.Cart, RpInk, 14.dp)
+                        Text(
+                            "Add ${missingList.size} missing to Cart",
+                            color = RpInk,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
                 }
-                missingList.forEach {
-                    Text("• $it", color = missingColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                }
-            } else {
-                recipe.ingredients.forEach { Text("• $it", color = fg, fontSize = 13.sp) }
             }
             if (recipe.steps.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
@@ -2110,7 +2520,7 @@ private fun minutesOf(time: String): Int? {
     return Regex("\\d+").find(time)?.value?.toIntOrNull()
 }
 
-private enum class RpIconKind { Search, Tune, Edit, Bookmark, Check, ArrowRight, Close }
+private enum class RpIconKind { Search, Tune, Edit, Bookmark, Check, ArrowRight, Close, Cart }
 
 @Composable
 private fun RpIcon(kind: RpIconKind, color: Color, size: Dp = 20.dp, modifier: Modifier = Modifier) {
@@ -2175,6 +2585,19 @@ private fun RpIcon(kind: RpIconKind, color: Color, size: Dp = 20.dp, modifier: M
             RpIconKind.Close -> {
                 drawLine(color = color, start = Offset(6f, 6f), end = Offset(18f, 18f), strokeWidth = stroke.width, cap = stroke.cap)
                 drawLine(color = color, start = Offset(18f, 6f), end = Offset(6f, 18f), strokeWidth = stroke.width, cap = stroke.cap)
+            }
+            RpIconKind.Cart -> {
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(3f, 4f)
+                    lineTo(6f, 4f)
+                    lineTo(8.5f, 14f)
+                    lineTo(18.5f, 14f)
+                    lineTo(21f, 7f)
+                    lineTo(7f, 7f)
+                }
+                drawPath(path = path, color = color, style = stroke)
+                drawCircle(color = color, radius = 1.8f, center = Offset(9.5f, 18f))
+                drawCircle(color = color, radius = 1.8f, center = Offset(17.5f, 18f))
             }
         }
     }
