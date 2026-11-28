@@ -110,6 +110,15 @@ object RecipeAi {
         restrictions: List<String> = emptyList()
     ): String {
         val cuisineLine = if (cuisine == "Any") "" else "All recipes must be authentic $cuisine cuisine.\n"
+        val difficultyLine = if (difficulty == "Any") "" else "Difficulty Level: All recipes must be $difficulty difficulty.\n"
+        val restrictionLine = if (restrictions.isEmpty()) "" else "STRICT DIETARY RESTRICTIONS: Do NOT use or include any of these forbidden ingredients/items in any recipe: ${restrictions.joinToString(", ")}. Completely avoid all forms of these forbidden items.\n"
+        val tasteFormatted = when {
+            tastes.isEmpty() -> ""
+            tastes.size == 1 -> tastes[0]
+            tastes.size == 2 -> "${tastes[0]} & ${tastes[1]}"
+            else -> tastes.dropLast(1).joinToString(", ") + " & " + tastes.last()
+        }
+        val tasteLine = if (tasteFormatted.isEmpty()) "" else "Taste Preference: All recipes must feature a $tasteFormatted flavor profile.\n"
         val avoidLine = if (avoidTitles.isEmpty()) "" else "Do NOT repeat: ${avoidTitles.joinToString("; ")}.\n"
         val difficultyLine = if (difficulty == "Any") "" else
             "Every recipe must be $difficulty difficulty (set the difficulty field to \"$difficulty\").\n"

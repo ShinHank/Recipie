@@ -74,9 +74,30 @@ fun RecipeApp() {
     var isLoading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
+    var screenStack by remember { mutableStateOf(listOf(Screen.Home)) }
+    val currentScreen = screenStack.last()
+
+    fun navigateTo(newScreen: Screen) {
+        if (currentScreen != newScreen) {
+            screenStack = screenStack + newScreen
+        }
+    }
+
+    fun popBack() {
+        if (screenStack.size > 1) {
+            screenStack = screenStack.dropLast(1)
+        } else {
+            job?.cancel()
+            isLoading = false
+        }
+    }
     var cuisine by remember { mutableStateOf("Any") }
     var customCuisines by remember { mutableStateOf(store.loadCustomCuisines()) }
     var maxIngredients by remember { mutableStateOf(store.loadMaxIngredients()) }
+    var selectedTastes by remember { mutableStateOf(store.loadTastes()) }
+    var difficulty by remember { mutableStateOf(store.loadDifficulty()) }
+    var dietaryRestrictions by remember { mutableStateOf(store.loadRestrictions()) }
+    var cart by remember { mutableStateOf(store.loadCart()) }
     var saved by remember { mutableStateOf(store.loadSavedRecipes()) }
     var selectedTastes by remember { mutableStateOf(store.loadTastes()) }
     var difficulty by remember { mutableStateOf(store.loadDifficulty()) }
