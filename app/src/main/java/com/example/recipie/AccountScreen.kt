@@ -3,6 +3,9 @@ package com.example.recipie
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -37,10 +40,13 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun AccountScreen(
     email: String?,
+    username: String?,
     busy: Boolean,
     error: String?,
     info: String?,
-    onSubmit: (String, String, Boolean) -> Unit,
+    onSubmit: (String, String, Boolean, String) -> Unit,
+    onGoogle: () -> Unit,
+    onSaveUsername: (String) -> Unit,
     onReset: (String) -> Unit,
     onSignOut: () -> Unit,
     onBack: () -> Unit
@@ -48,6 +54,8 @@ internal fun AccountScreen(
     var mail by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
     var create by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("") }
+    var editName by remember(username) { mutableStateOf(username.orEmpty()) }
 
     Column(
         Modifier
@@ -69,13 +77,27 @@ internal fun AccountScreen(
         )
         Spacer(Modifier.height(6.dp))
         if (email != null) {
-            Text("Signed in as $email", color = RpMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Recipes you share are tied to this account, so you can unshare them from any device.",
-                color = RpMuted,
-                fontSize = 13.sp
-            )
+            Text(email, color = RpMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(20.dp))
+            SectionLabel("USERNAME")
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    SearchField(editName, { editName = it.take(30) }, "Choose a username")
+                }
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    Modifier
+                        .height(50.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (editName.trim() == username) RpMuted else RpInk)
+                        .clickable { onSaveUsername(editName) }
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Save", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
             Spacer(Modifier.height(24.dp))
             Box(
                 Modifier
@@ -89,18 +111,15 @@ internal fun AccountScreen(
                 Text("Sign out", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
             }
         } else {
-            Text(
-                "You need an account to share recipes. Browsing and saving work without one.",
-                color = RpMuted,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Spacer(Modifier.height(16.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CuisineChip("Sign in", !create, { create = false })
                 CuisineChip("Create account", create, { create = true })
             }
             Spacer(Modifier.height(16.dp))
+            if (create) {
+                SearchField(newName, { newName = it.take(30) }, "Username")
+                Spacer(Modifier.height(10.dp))
+            }
             AuthField(mail, { mail = it.trim() }, "Email")
             Spacer(Modifier.height(10.dp))
             AuthField(pass, { pass = it }, "Password (6+ characters)", password = true)
@@ -111,7 +130,7 @@ internal fun AccountScreen(
                     .height(52.dp)
                     .clip(RoundedCornerShape(26.dp))
                     .background(if (busy) RpMuted else RpInk)
-                    .clickable(enabled = !busy) { onSubmit(mail, pass, create) },
+                    .clickable(enabled = !busy) { onSubmit(mail, pass, create, newName) },
                 contentAlignment = Alignment.Center
             ) {
                 if (busy) {
@@ -135,6 +154,29 @@ internal fun AccountScreen(
                         .padding(top = 12.dp)
                         .clickable { onReset(mail) }
                 )
+            }
+            Spacer(Modifier.height(20.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f).height(1.5.dp).background(RpOffBorder))
+                Text("  or  ", color = RpMuted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Box(Modifier.weight(1f).height(1.5.dp).background(RpOffBorder))
+            }
+            Spacer(Modifier.height(16.dp))
+            val gShape = RoundedCornerShape(26.dp)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .clip(gShape)
+                    .background(Color.White)
+                    .border(2.dp, RpInk, gShape)
+                    .clickable(enabled = !busy) { onGoogle() },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("G", color = Color(0xFF4285F4), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.width(10.dp))
+                Text("Continue with Google", color = RpInk, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
             }
         }
         error?.let {

@@ -4,6 +4,8 @@ import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.EmailAuthProvider
+import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.userProfileChangeRequest
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
@@ -56,18 +58,44 @@ object CommunityRepo {
     /** Email of the signed-in account, or null when browsing anonymously / signed out. */
     fun email(): String? = auth.currentUser?.takeIf { !it.isAnonymous }?.email
 
+    /** Username of the signed-in account (Firebase display name), or null if none is set yet. */
+    fun username(): String? = auth.currentUser?.takeIf { !it.isAnonymous }?.displayName?.ifBlank { null }
+
+    suspend fun setUsername(name: String) {
+        val user = auth.currentUser ?: return
+        user.updateProfile(userProfileChangeRequest { displayName = name.trim().take(30) }).await()
+    }
+
+    /** Signs in with a Google ID token. Keeps an anonymous session's data by linking when possible. */
+    suspend fun signInWithGoogle(idToken: String, googleName: String?) {
+        val cred = GoogleAuthProvider.getCredential(idToken, null)
+        val user = auth.currentUser
+        if (user != null && user.isAnonymous) {
+            try {
+                user.linkWithCredential(cred).await()
+            } catch (e: FirebaseAuthUserCollisionException) {
+                // This Google account already exists: just sign into it.
+                auth.signInWithCredential(cred).await()
+            }
+        } else {
+            auth.signInWithCredential(cred).await()
+        }
+        if (username() == null && !googleName.isNullOrBlank()) setUsername(googleName)
+    }
+
     suspend fun signIn(email: String, password: String) {
         auth.signInWithEmailAndPassword(email.trim(), password).await()
     }
 
     /** Creates an account. If the user is browsing anonymously, the account is attached to it so nothing is lost. */
-    suspend fun register(email: String, password: String) {
+    suspend fun register(email: String, password: String, username: String) {
         val user = auth.currentUser
         if (user != null && user.isAnonymous) {
             user.linkWithCredential(EmailAuthProvider.getCredential(email.trim(), password)).await()
         } else {
             auth.createUserWithEmailAndPassword(email.trim(), password).await()
         }
+        setUsername(username)
     }
 
     suspend fun resetPassword(email: String) {
@@ -150,13 +178,17 @@ object CommunityRepo {
 
     /** Short message for the UI. */
     fun message(e: Throwable): String = when {
+        e is androidx.credentials.exceptions.NoCredentialException ->
+            "No Google account found on this device. Add one in Android settings."
+        e is androidx.credentials.exceptions.GetCredentialException ->
+            "Google sign-in failed. Check that it's enabled in Firebase and your SHA-1 is added."
         e is FirebaseNetworkException -> "No connection. Check your internet and try again."
         e is FirebaseAuthInvalidCredentialsException -> "Wrong email or password, or the email isn't valid."
         e is FirebaseAuthInvalidUserException -> "No account found for that email."
         e is FirebaseAuthUserCollisionException -> "That email already has an account. Use Sign in instead."
         e is FirebaseAuthWeakPasswordException -> "Password is too weak. Use at least 6 characters."
         e is FirebaseAuthException && e.errorCode == "ERROR_OPERATION_NOT_ALLOWED" ->
-            "Email/Password sign-in isn't enabled in the Firebase console."
+            "This sign-in method isn't enabled in the Firebase console."
         e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ->
             "Not allowed. Check Firestore rules, App Check, and that Anonymous sign-in is enabled."
         e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.UNAVAILABLE ->

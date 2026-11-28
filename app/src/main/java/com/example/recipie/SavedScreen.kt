@@ -4,12 +4,24 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.key
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,7 +31,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -36,7 +47,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SavedScreen(
     saved: List<Recipe>,
@@ -46,6 +56,36 @@ internal fun SavedScreen(
     onShare: (Recipe) -> Unit,
     onUnshare: (Recipe) -> Unit,
     onDelete: (Recipe) -> Unit,
+    onEdit: (Recipe, Recipe) -> Unit,
+    onBack: () -> Unit
+) {
+    var editing by remember { mutableStateOf<Recipe?>(null) }
+    Box(Modifier.fillMaxSize()) {
+        SavedList(saved, activeKitchen, onAddToCart, sharedKeys, onShare, onUnshare, onDelete, { editing = it }, onBack)
+        editing?.let { original ->
+            RecipeEditor(
+                recipe = original,
+                onSave = { updated ->
+                    onEdit(original, updated)
+                    editing = null
+                },
+                onCancel = { editing = null }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SavedList(
+    saved: List<Recipe>,
+    activeKitchen: List<String>,
+    onAddToCart: (Recipe) -> Unit,
+    sharedKeys: Set<String>,
+    onShare: (Recipe) -> Unit,
+    onUnshare: (Recipe) -> Unit,
+    onDelete: (Recipe) -> Unit,
+    onEditRequest: (Recipe) -> Unit,
     onBack: () -> Unit
 ) {
     val tileColors = listOf(RpMustard, RpMint, RpPeach)
@@ -214,21 +254,70 @@ internal fun SavedScreen(
             )
         }
         filtered.forEachIndexed { index, recipe ->
-            RecipeCard(
-                recipe = recipe,
-                userIngredients = activeKitchen,
-                matched = matchCount(recipe, activeKitchen),
-                total = recipe.ingredients.size,
-                featured = false,
-                tileColor = tileColors[index % tileColors.size],
-                actionLabel = "Delete",
-                actionFilled = false,
-                onAction = { pendingDelete = recipe },
-                onAddToCart = { onAddToCart(recipe) },
-                secondaryLabel = if (recipe.key in sharedKeys) "Unshare" else "Share",
-                onSecondary = { if (recipe.key in sharedKeys) onUnshare(recipe) else onShare(recipe) },
-                byline = if (recipe.key in sharedKeys) "Shared with the community" else null
-            )
+            key(recipe.key) {
+                SwipeToDelete(onDelete = { pendingDelete = recipe }) { mod ->
+                    RecipeCard(
+                        recipe = recipe,
+                        userIngredients = activeKitchen,
+                        matched = matchCount(recipe, activeKitchen),
+                        total = recipe.ingredients.size,
+                        featured = false,
+                        tileColor = tileColors[index % tileColors.size],
+                        actionLabel = "Edit",
+                        actionFilled = false,
+                        onAction = { onEditRequest(recipe) },
+                        onAddToCart = { onAddToCart(recipe) },
+                        secondaryLabel = if (recipe.key in sharedKeys) "Unshare" else "Share",
+                        onSecondary = { if (recipe.key in sharedKeys) onUnshare(recipe) else onShare(recipe) },
+                        byline = if (recipe.key in sharedKeys) "Shared with the community" else null,
+                        modifier = mod
+                    )
+                }
+            }
         }
+    }
+}
+
+/** Slide a row left to reveal a Delete button behind it. Slide back (or tap the row's area again) to close. */
+@Composable
+private fun SwipeToDelete(onDelete: () -> Unit, content: @Composable (Modifier) -> Unit) {
+    val revealPx = with(LocalDensity.current) { 92.dp.toPx() }
+    var offsetPx by remember { mutableStateOf(0f) }
+    val animated by animateFloatAsState(offsetPx, label = "swipe")
+    val dragState = rememberDraggableState { delta ->
+        offsetPx = (offsetPx + delta).coerceIn(-revealPx, 0f)
+    }
+    Box(Modifier.fillMaxWidth()) {
+        // Delete button sits behind the card, level with it (the card has 12dp top padding).
+        Box(
+            Modifier
+                .matchParentSize()
+                .padding(top = 12.dp),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .width(80.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(RpTomato)
+                    .clickable {
+                        offsetPx = 0f
+                        onDelete()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Delete", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+        content(
+            Modifier
+                .offset { IntOffset(animated.roundToInt(), 0) }
+                .draggable(
+                    state = dragState,
+                    orientation = Orientation.Horizontal,
+                    onDragStopped = { offsetPx = if (offsetPx < -revealPx / 2f) -revealPx else 0f }
+                )
+        )
     }
 }

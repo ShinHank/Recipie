@@ -27,6 +27,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -110,13 +118,13 @@ internal fun ScreenHeader(
                 .clickable { onBack() },
             contentAlignment = Alignment.Center
         ) {
-            Text("←", color = RpInk, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+            RpIcon(RpIconKind.ArrowRight, RpInk, 22.dp, Modifier.rotate(180f))
         }
         Spacer(Modifier.width(10.dp))
         Image(
             painter = painterResource(id = R.drawable.wordmark_on_cream),
             contentDescription = "recipie",
-            modifier = Modifier.height(34.dp),
+            modifier = Modifier.height(34.dp).offset(y = (-2).dp),
             contentScale = ContentScale.Fit
         )
         Spacer(Modifier.weight(1f))
@@ -203,7 +211,8 @@ internal fun RecipeCard(
     onAddToCart: (() -> Unit)? = null,
     secondaryLabel: String? = null,
     onSecondary: () -> Unit = {},
-    byline: String? = null
+    byline: String? = null,
+    modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
     val minutes = minutesOf(recipe.time)
@@ -213,7 +222,7 @@ internal fun RecipeCard(
     val cuisineLabel = if (recipe.cuisine == "Any") "" else "${recipe.cuisine} · "
 
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .padding(top = 12.dp)
             .clip(shape)
@@ -360,6 +369,7 @@ internal fun RecipeCard(
                 }
                 Spacer(Modifier.width(8.dp))
             }
+            if (actionLabel.isNotBlank()) {
             Box(
                 Modifier
                     .clip(pillShape)
@@ -374,6 +384,7 @@ internal fun RecipeCard(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
+            }
             }
         }
     }
@@ -418,5 +429,30 @@ internal fun AuthField(value: String, onChange: (String) -> Unit, placeholder: S
             ),
             modifier = Modifier.fillMaxWidth()
         )
+    }
+}
+
+
+/** Fires [onHold] once if a finger stays down (without moving or lifting) for [millis]. Doesn't block taps or scrolling. */
+internal fun Modifier.holdToActivate(millis: Long, key: Any? = null, onHold: () -> Unit): Modifier = pointerInput(millis, key) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val released = withTimeoutOrNull(millis) {
+            var done = false
+            while (!done) {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                val c = ev.changes.firstOrNull { it.id == down.id }
+                done = c == null || !c.pressed || (c.position - down.position).getDistance() > viewConfiguration.touchSlop
+            }
+            true
+        }
+        if (released == null) {
+            onHold()
+            // Swallow the rest of this touch so lifting the finger doesn't also expand the card.
+            do {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                ev.changes.forEach { it.consume() }
+            } while (ev.changes.any { it.pressed })
+        }
     }
 }

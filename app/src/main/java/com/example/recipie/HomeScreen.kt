@@ -57,7 +57,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.runtime.LaunchedEffect
@@ -102,6 +106,9 @@ internal fun HomeScreen(
     onOpenSaved: () -> Unit,
     onOpenCart: () -> Unit,
     onOpenCommunity: () -> Unit,
+    accountName: String?,
+    signedIn: Boolean,
+    onOpenAccount: () -> Unit,
     isLoading: Boolean,
     error: String?,
     onFind: () -> Unit,
@@ -118,6 +125,7 @@ internal fun HomeScreen(
     var showSearchRestriction by remember { mutableStateOf(false) }
     var showMenuRestriction by remember { mutableStateOf(false) }
 
+    val haptics = LocalHapticFeedback.current
     var showCustom by remember { mutableStateOf(false) }
     var customInput by remember { mutableStateOf("") }
     var showCustomTaste by remember { mutableStateOf(false) }
@@ -151,7 +159,8 @@ internal fun HomeScreen(
                         painter = painterResource(id = R.drawable.wordmark_on_tomato),
                         contentDescription = "recipie",
                         modifier = Modifier
-                            .height(34.dp),
+                            .height(34.dp)
+                            .offset(y = (-2).dp),
                         contentScale = ContentScale.Fit
                     )
                     Row(
@@ -196,17 +205,20 @@ internal fun HomeScreen(
                                     Modifier
                                         .align(Alignment.TopEnd)
                                         .offset(x = 5.dp, y = (-5).dp)
-                                        .size(18.dp)
+                                        .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
                                         .clip(CircleShape)
                                         .background(RpMustard)
-                                        .border(1.5.dp, RpInk, CircleShape),
+                                        .border(1.5.dp, RpInk, CircleShape)
+                                        .padding(horizontal = 4.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         "$unboughtCount",
                                         color = RpInk,
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.ExtraBold
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -233,32 +245,63 @@ internal fun HomeScreen(
                                     Modifier
                                         .align(Alignment.TopEnd)
                                         .offset(x = 5.dp, y = (-5).dp)
-                                        .size(18.dp)
+                                        .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
                                         .clip(CircleShape)
                                         .background(RpMustard)
-                                        .border(1.5.dp, RpInk, CircleShape),
+                                        .border(1.5.dp, RpInk, CircleShape)
+                                        .padding(horizontal = 4.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         "${saved.size}",
                                         color = RpInk,
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.ExtraBold
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(28.dp))
-                Text(
-                    "What's in your fridge?",
-                    color = Color.White,
-                    fontSize = 30.sp,
-                    lineHeight = 32.sp,
-                    letterSpacing = (-0.5).sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
+                Spacer(Modifier.height(24.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        "What's in your fridge?",
+                        color = Color.White,
+                        fontSize = 30.sp,
+                        lineHeight = 32.sp,
+                        letterSpacing = (-0.5).sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Box(
+                        Modifier
+                            .widthIn(max = 130.dp)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (signedIn) RpMint else RpMustard)
+                            .border(1.5.dp, RpInk, RoundedCornerShape(18.dp))
+                            .clickable { onOpenAccount() }
+                            .semantics {
+                                contentDescription = if (signedIn) "Account" else "Sign in"
+                                role = Role.Button
+                            }
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            if (signedIn) (accountName ?: "Account") else "Sign in",
+                            color = RpInk,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
 
             // The input bar overlaps the bottom edge of the hero block.
@@ -476,6 +519,14 @@ internal fun HomeScreen(
                                         .clip(shape)
                                         .background(bg)
                                         .border(1.5.dp, borderColor, shape)
+                                        .then(
+                                            if (editMode) Modifier
+                                            else Modifier.holdToActivate(1000L, item.name) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                editMode = true
+                                                selectedForDelete = setOf(item.name)
+                                            }
+                                        )
                                         .clickable {
                                             if (editMode) {
                                                 selectedForDelete = if (isSelectedForDelete) {

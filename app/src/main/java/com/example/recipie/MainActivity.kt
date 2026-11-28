@@ -101,6 +101,7 @@ fun RecipeApp() {
 
     // ---- Account (email + password)
     var accountEmail by remember { mutableStateOf(CommunityRepo.email()) }
+    var accountName by remember { mutableStateOf(CommunityRepo.username()) }
     var authBusy by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
     var authInfo by remember { mutableStateOf<String?>(null) }
@@ -171,11 +172,12 @@ fun RecipeApp() {
             navigateTo(Screen.Account)
             return
         }
-        if (authorName.isBlank()) {
+        val name = accountName ?: authorName.ifBlank { null }
+        if (name == null) {
             nameInput = accountEmail?.substringBefore('@').orEmpty().take(30)
             pendingShare = recipe
         } else {
-            publish(recipe, authorName)
+            publish(recipe, name)
         }
     }
 
@@ -400,9 +402,69 @@ fun RecipeApp() {
         }
     }
 
-    fun submitAuth(email: String, password: String, create: Boolean) {
+    fun afterSignIn(message: String) {
+        accountEmail = CommunityRepo.email()
+        accountName = CommunityRepo.username()
+        accountName?.let { authorName = it; store.saveAuthorName(it) }
+        toast(message)
+        val pending = shareAfterAuth
+        if (screenStack.last() == Screen.Account) popBack()
+        shareAfterAuth = null
+        pending?.let { shareRecipe(it) }
+    }
+
+    fun googleSignIn() {
+        authBusy = true
+        authError = null
+        authInfo = null
+        scope.launch {
+            try {
+                val g = requestGoogleAccount(context)
+                CommunityRepo.signInWithGoogle(g.idToken, g.displayName)
+                myUid = CommunityRepo.uid()
+                syncMine()
+                afterSignIn("Signed in with Google")
+            } catch (e: GoogleSignInCancelled) {
+                // user closed the picker
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                authError = CommunityRepo.message(e)
+            } finally {
+                authBusy = false
+            }
+        }
+    }
+
+    fun saveUsername(name: String) {
+        val clean = name.trim()
+        if (clean.length < 2) {
+            authError = "Username must be at least 2 characters."
+            return
+        }
+        scope.launch {
+            try {
+                CommunityRepo.setUsername(clean)
+                accountName = clean
+                authorName = clean
+                store.saveAuthorName(clean)
+                authError = null
+                authInfo = "Username saved."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                authError = CommunityRepo.message(e)
+            }
+        }
+    }
+
+    fun submitAuth(email: String, password: String, create: Boolean, username: String) {
         if (email.isBlank() || password.isBlank()) {
             authError = "Enter your email and password."
+            return
+        }
+        if (create && username.trim().length < 2) {
+            authError = "Pick a username (at least 2 characters)."
             return
         }
         authBusy = true
@@ -410,15 +472,10 @@ fun RecipeApp() {
         authInfo = null
         scope.launch {
             try {
-                if (create) CommunityRepo.register(email, password) else CommunityRepo.signIn(email, password)
-                accountEmail = CommunityRepo.email()
+                if (create) CommunityRepo.register(email, password, username.trim()) else CommunityRepo.signIn(email, password)
                 myUid = CommunityRepo.uid()
                 syncMine()
-                toast(if (create) "Account created" else "Signed in")
-                val pending = shareAfterAuth
-                if (screenStack.last() == Screen.Account) popBack()
-                shareAfterAuth = null
-                pending?.let { shareRecipe(it) }
+                afterSignIn(if (create) "Account created" else "Signed in")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -450,6 +507,7 @@ fun RecipeApp() {
     fun signOut() {
         CommunityRepo.signOut()
         accountEmail = null
+        accountName = null
         myUid = null
         sharedMap = emptyMap()
         store.saveShared(sharedMap)
@@ -465,6 +523,24 @@ fun RecipeApp() {
             listOf(recipe) + saved
         }
         store.saveSavedRecipes(saved)
+    }
+
+    fun editSaved(old: Recipe, new: Recipe) {
+        // If the edit made it identical (by key) to a different saved recipe, that other one is replaced.
+        saved = saved.mapNotNull { r ->
+            when {
+                r.key == old.key -> new
+                r.key == new.key -> null
+                else -> r
+            }
+        }
+        store.saveSavedRecipes(saved)
+        if (old.key != new.key) {
+            sharedMap[old.key]?.let { id ->
+                sharedMap = sharedMap - old.key + (new.key to id)
+                store.saveShared(sharedMap)
+            }
+        }
     }
 
     fun saveFromCommunity(item: SharedRecipe) {
@@ -586,6 +662,8 @@ fun RecipeApp() {
                     onClick = {
                         authorName = nameInput.trim()
                         store.saveAuthorName(authorName)
+                        scope.launch { runCatching { CommunityRepo.setUsername(authorName) } }
+                        accountName = authorName
                         pendingShare = null
                         publish(recipe, authorName)
                     }
@@ -632,14 +710,18 @@ fun RecipeApp() {
                 onShare = { shareRecipe(it) },
                 onUnshare = { r -> sharedMap[r.key]?.let { unshareById(it) } },
                 onDelete = { toggleSave(it) },
+                onEdit = { old, new -> editSaved(old, new) },
                 onBack = { popBack() }
             )
             Screen.Account -> AccountScreen(
                 email = accountEmail,
+                username = accountName,
                 busy = authBusy,
                 error = authError,
                 info = authInfo,
-                onSubmit = { e, p, create -> submitAuth(e, p, create) },
+                onSubmit = { e, p, create, u -> submitAuth(e, p, create, u) },
+                onGoogle = { googleSignIn() },
+                onSaveUsername = { saveUsername(it) },
                 onReset = { resetPassword(it) },
                 onSignOut = { signOut() },
                 onBack = { popBack() }
@@ -700,6 +782,13 @@ fun RecipeApp() {
                 onOpenSaved = { navigateTo(Screen.Saved) },
                 onOpenCart = { navigateTo(Screen.Cart) },
                 onOpenCommunity = { loadCommunity(); navigateTo(Screen.Community) },
+                accountName = accountName,
+                signedIn = accountEmail != null,
+                onOpenAccount = {
+                    authError = null
+                    authInfo = null
+                    navigateTo(Screen.Account)
+                },
                 isLoading = isLoading,
                 error = error,
                 onFind = { generate() },
