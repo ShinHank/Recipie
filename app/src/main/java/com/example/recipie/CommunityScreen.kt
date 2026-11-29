@@ -118,15 +118,9 @@ internal fun CommunityScreen(
             title = "Community",
             subtitle = "Recipes and cookbooks shared by other cooks.",
             color = RpMustard,
-            icon = LucideKind.Users,
             signedIn = signedIn,
             accountName = accountName,
-            onProfile = onAccount,
-            stats = listOf(
-                "${items.size} ${if (items.size == 1) "recipe" else "recipes"}",
-                "${sharedCookbooks.size} ${if (sharedCookbooks.size == 1) "cookbook" else "cookbooks"}"
-            ),
-            trailing = { IconPill(LucideKind.RefreshCw, "Refresh", onRefresh) }
+            onProfile = onAccount
         )
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 24.dp)) {
 
@@ -140,7 +134,7 @@ internal fun CommunityScreen(
             Box(
                 Modifier
                     .clip(tabShape)
-                    .background(if (activeTab == 0) RpInk else Color.White)
+                    .background(if (activeTab == 0) RpGreen else Color.White)
                     .border(1.5.dp, RpInk, tabShape)
                     .clickable { activeTab = 0 }
                     .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -171,70 +165,34 @@ internal fun CommunityScreen(
 
         Spacer(Modifier.height(16.dp))
 
-        // Search + filter button (same row layout as Saved)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                SearchField(query, { query = it }, if (activeTab == 0) "Search title, cuisine, ingredient or cook" else "Search community cookbooks")
-            }
-            if (activeTab == 0) {
-                Spacer(Modifier.width(8.dp))
-                val fShape = RoundedCornerShape(18.dp)
-                Box(
-                    Modifier
-                        .height(50.dp)
-                        .clip(fShape)
-                        .background(if (showFilters || activeFilters > 0) RpMustard else Color.White)
-                        .border(2.dp, RpInk, fShape)
-                        .clickable { showFilters = !showFilters }
-                        .padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LucideIcon(LucideKind.SlidersHorizontal, RpInk, 18.dp)
-                        Text(
-                            if (activeFilters > 0) "$activeFilters" else "Filter",
-                            color = RpInk,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        // Sort: segmented control
-        run {
-            val segShape = RoundedCornerShape(20.dp)
-            Row(
+        // Search bar, with the filter button on its own row underneath
+        SearchBar(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = if (activeTab == 0) "Search title, cuisine, ingredient or cook" else "Search community cookbooks"
+        )
+        if (activeTab == 0) {
+            Spacer(Modifier.height(10.dp))
+            val fShape = RoundedCornerShape(18.dp)
+            Box(
                 Modifier
-                    .fillMaxWidth()
-                    .clip(segShape)
-                    .background(Color.White)
-                    .border(2.dp, RpInk, segShape)
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    .height(42.dp)
+                    .clip(fShape)
+                    .background(if (showFilters || activeFilters > 0) RpMustard else Color.White)
+                    .border(2.dp, RpInk, fShape)
+                    .clickable { showFilters = !showFilters }
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center
             ) {
-                listOf("Newest" to CommunityRepo.Sort.NEWEST, "Most saved" to CommunityRepo.Sort.MOST_SAVED).forEach { (label, value) ->
-                    val on = sort == value
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .clip(RoundedCornerShape(17.dp))
-                            .background(if (on) RpInk else Color.Transparent)
-                            .clickable { onSort(value) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            label,
-                            color = if (on) Color.White else RpInk,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LucideIcon(LucideKind.SlidersHorizontal, RpInk, 18.dp)
+                    Text(
+                        if (activeFilters > 0) "Filter · $activeFilters" else "Filter",
+                        color = RpInk,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -260,7 +218,7 @@ internal fun CommunityScreen(
                     )
                     if (activeFilters > 0) {
                         Text(
-                            "Clear all",
+                            "Unselect all",
                             color = RpTomato,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold,
@@ -297,7 +255,7 @@ internal fun CommunityScreen(
                                 .weight(1f)
                                 .height(38.dp)
                                 .clip(chipShape)
-                                .background(if (on) RpInk else Color.Transparent)
+                                .background(if (on) RpGreen else Color.Transparent)
                                 .border(1.5.dp, if (on) RpInk else RpMuted, chipShape)
                                 .clickable { difficulty = d },
                             contentAlignment = Alignment.Center
@@ -323,7 +281,7 @@ internal fun CommunityScreen(
                                 .weight(1f)
                                 .height(38.dp)
                                 .clip(chipShape)
-                                .background(if (on) RpInk else Color.Transparent)
+                                .background(if (on) RpGreen else Color.Transparent)
                                 .border(1.5.dp, if (on) RpInk else RpMuted, chipShape)
                                 .clickable { maxMinutes = m },
                             contentAlignment = Alignment.Center
@@ -345,6 +303,42 @@ internal fun CommunityScreen(
                 FilterToggleRow("Hide recipes I saved", hideSaved) { hideSaved = !hideSaved }
                 Spacer(Modifier.height(6.dp))
                 FilterToggleRow("My shares", mineOnly) { mineOnly = !mineOnly }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // Sort: segmented control
+        run {
+            val segShape = RoundedCornerShape(20.dp)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(segShape)
+                    .background(Color.White)
+                    .border(2.dp, RpInk, segShape)
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                listOf("Newest" to CommunityRepo.Sort.NEWEST, "Most saved" to CommunityRepo.Sort.MOST_SAVED).forEach { (label, value) ->
+                    val on = sort == value
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(17.dp))
+                            .background(if (on) RpGreen else Color.Transparent)
+                            .clickable { onSort(value) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            label,
+                            color = if (on) Color.White else RpInk,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
             }
         }
 
@@ -533,7 +527,7 @@ private fun isCookbookSaved(cb: SharedCookbook, mine: List<Cookbook>): Boolean {
     return mine.any { it.name == cb.name && it.recipeKeys.toSet() == keys }
 }
 
-/** Opened community cookbook: same look as the saved cookbook dialog, but read-only with a Save action. */
+/** Opened community cookbook: full-screen, read-only, with a Save action. */
 @Composable
 private fun CommunityCookbookDetailModal(
     cookbook: SharedCookbook,
@@ -546,96 +540,47 @@ private fun CommunityCookbookDetailModal(
     onAddToCart: (Recipe) -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text(cookbook.name, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = RpInk)
-                if (cookbook.description.isNotBlank()) {
-                    Text(cookbook.description, fontSize = 13.sp, color = RpMuted, fontWeight = FontWeight.Medium)
-                }
-                Spacer(Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    LucideIcon(LucideKind.User, RpMuted, 12.dp)
-                    Text(
-                        "${if (mine) "You" else cookbook.authorName} · ${cookbook.saves} ${if (cookbook.saves == 1L) "save" else "saves"}",
-                        fontSize = 12.sp,
-                        color = RpMuted,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val pillShape = RoundedCornerShape(14.dp)
-                    Box(
-                        Modifier
-                            .clip(pillShape)
-                            .background(if (alreadySaved) RpMint else RpMustard)
-                            .border(1.5.dp, RpInk, pillShape)
-                            .clickable(enabled = !alreadySaved) { onSaveCookbook() }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            LucideIcon(if (alreadySaved) LucideKind.Check else LucideKind.Download, RpInk, 12.dp)
-                            Text(
-                                if (alreadySaved) "Saved" else "Save Cookbook",
-                                color = RpInk,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                        }
-                    }
-                    if (mine) {
-                        Box(
-                            Modifier
-                                .clip(pillShape)
-                                .border(1.5.dp, RpTomato, pillShape)
-                                .clickable { onUnshare() }
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text("Unshare", color = RpTomato, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                        }
-                    }
-                }
-            }
-        },
-        text = {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-            ) {
-                if (cookbook.recipes.isEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    Text("No recipes in this cookbook.", color = RpMuted, fontSize = 14.sp)
-                } else {
-                    cookbook.recipes.forEachIndexed { index, recipe ->
-                        RecipeCard(
-                            recipe = recipe,
-                            userIngredients = pantry,
-                            matched = matchCount(recipe, pantry),
-                            total = recipe.ingredients.size,
-                            featured = false,
-                            tileColor = tileColors[index % tileColors.size],
-                            actionLabel = "View",
-                            actionFilled = false,
-                            onAction = {},
-                            onAddToCart = { onAddToCart(recipe) }
-                        )
-                        Spacer(Modifier.height(8.dp))
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", fontWeight = FontWeight.ExtraBold, color = RpInk)
+    CookbookScaffold(
+        title = cookbook.name,
+        description = cookbook.description,
+        meta = "${if (mine) "You" else cookbook.authorName} · ${cookbook.saves} ${if (cookbook.saves == 1L) "save" else "saves"} · ${cookbook.recipes.size} ${if (cookbook.recipes.size == 1) "recipe" else "recipes"}",
+        color = RpMustard,
+        onClose = onDismiss,
+        actions = {
+            CookbookActionButton(
+                label = if (alreadySaved) "Saved" else "Save cookbook",
+                fill = if (alreadySaved) RpMint else Color.White,
+                textColor = RpInk,
+                onClick = onSaveCookbook,
+                modifier = Modifier.weight(1f),
+                icon = if (alreadySaved) LucideKind.Check else LucideKind.Download,
+                enabled = !alreadySaved
+            )
+            if (mine) {
+                CookbookActionButton("Unshare", Color.White, RpTomato, onUnshare, Modifier.weight(1f), outline = RpTomato)
             }
         }
-    )
+    ) {
+        if (cookbook.recipes.isEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text("No recipes in this cookbook.", color = RpMuted, fontSize = 14.sp)
+        } else {
+            cookbook.recipes.forEachIndexed { index, recipe ->
+                RecipeCard(
+                    recipe = recipe,
+                    userIngredients = pantry,
+                    matched = matchCount(recipe, pantry),
+                    total = recipe.ingredients.size,
+                    featured = false,
+                    tileColor = tileColors[index % tileColors.size],
+                    actionLabel = "View",
+                    actionFilled = false,
+                    onAction = {},
+                    onAddToCart = { onAddToCart(recipe) }
+                )
+            }
+        }
+    }
 }
 
 /** A labelled on/off row used in the filter panel. */
@@ -657,7 +602,7 @@ private fun FilterToggleRow(label: String, on: Boolean, onToggle: () -> Unit) {
             Modifier
                 .size(22.dp)
                 .clip(CircleShape)
-                .background(if (on) RpInk else Color.Transparent)
+                .background(if (on) RpGreen else Color.Transparent)
                 .border(2.dp, if (on) RpInk else RpOffBorder, CircleShape),
             contentAlignment = Alignment.Center
         ) {

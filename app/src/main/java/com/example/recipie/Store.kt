@@ -111,6 +111,12 @@ class Store(context: Context) {
         prefs.edit().putString("custom_tastes", JSONArray(list).toString()).apply()
     }
 
+    fun loadMaxMinutes(): Int? = prefs.getInt("max_minutes", 0).takeIf { it > 0 }
+
+    fun saveMaxMinutes(minutes: Int?) {
+        prefs.edit().putInt("max_minutes", minutes ?: 0).apply()
+    }
+
     fun loadDifficulty(): String = prefs.getString("selected_difficulty", "Any") ?: "Any"
 
     fun saveDifficulty(diff: String) {

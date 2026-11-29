@@ -1,5 +1,6 @@
 package com.example.recipie
 
+import androidx.compose.runtime.CompositionLocalProvider
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.net.Uri
@@ -90,6 +91,7 @@ fun RecipeApp() {
     var selectedTastes by remember { mutableStateOf(store.loadTastes()) }
     var customTastes by remember { mutableStateOf(store.loadCustomTastes()) }
     var difficulty by remember { mutableStateOf(store.loadDifficulty()) }
+    var maxMinutes by remember { mutableStateOf(store.loadMaxMinutes()) }
     var dietaryRestrictions by remember { mutableStateOf(store.loadRestrictions()) }
     var cart by remember { mutableStateOf(store.loadCart()) }
 
@@ -388,6 +390,14 @@ fun RecipeApp() {
         }
     }
 
+    fun movePantry(from: Int, to: Int) {
+        if (from !in pantry.indices || to !in pantry.indices || from == to) return
+        val list = pantry.toMutableList()
+        val item = list.removeAt(from)
+        list.add(to, item)
+        updatePantry(list)
+    }
+
     fun updateCart(list: List<CartItem>) {
         cart = list
         store.saveCart(list)
@@ -473,6 +483,11 @@ fun RecipeApp() {
     fun setDifficulty(diff: String) {
         difficulty = diff
         store.saveDifficulty(diff)
+    }
+
+    fun setMaxMinutes(minutes: Int?) {
+        maxMinutes = minutes
+        store.saveMaxMinutes(minutes)
     }
 
     fun toggleTaste(name: String) {
@@ -716,7 +731,7 @@ fun RecipeApp() {
         }
         if (blockedUntil > System.currentTimeMillis()) {
             error = "Free daily AI limit reached. It resets around ${RecipeAi.clock(blockedUntil)}. " +
-                    "Saved recipes and web search still work."
+                    "Saved recipes still work."
             return
         }
         job?.cancel()
@@ -761,7 +776,7 @@ fun RecipeApp() {
         val chosenCuisine = cuisine
         val tastesSig = selectedTastes.sorted().joinToString("&")
         val restrSig = activeRestrictions.sorted().joinToString(",")
-        val sig = (chosenIngredients.sortedBy { it.lowercase(Locale.ROOT) }.joinToString(",") + "|" + chosenCuisine + "|" + maxIngredients + "|" + difficulty + "|" + tastesSig + "|" + restrSig)
+        val sig = (chosenIngredients.sortedBy { it.lowercase(Locale.ROOT) }.joinToString(",") + "|" + chosenCuisine + "|" + maxIngredients + "|" + difficulty + "|" + (maxMinutes ?: 0) + "|" + tastesSig + "|" + restrSig)
             .lowercase(Locale.ROOT)
 
         // Same ingredients + cuisine as the batch we already have: show it, spend no request.
@@ -773,7 +788,7 @@ fun RecipeApp() {
         // Known to be over the daily limit: don't send requests that are certain to fail.
         if (blockedUntil > System.currentTimeMillis()) {
             error = "Free daily AI limit reached. It resets around ${RecipeAi.clock(blockedUntil)}. " +
-                    "Saved recipes and web search still work."
+                    "Saved recipes still work."
             return
         }
 
@@ -787,7 +802,7 @@ fun RecipeApp() {
         val avoidTitles = recipes.map { it.title }
         job = scope.launch {
             try {
-                val batch = RecipeAi.generate(chosenIngredients, chosenCuisine, angles, avoidTitles, maxIngredients, selectedTastes, difficulty, activeRestrictions)
+                val batch = RecipeAi.generate(chosenIngredients, chosenCuisine, angles, avoidTitles, maxIngredients, selectedTastes, difficulty, activeRestrictions, maxMinutes)
                 recipes = recipes + batch.filter { r -> recipes.none { it.key == r.key } }
                 lastSig = sig
                 store.saveLastBatch(sig, recipes)
@@ -804,25 +819,6 @@ fun RecipeApp() {
             } finally {
                 isLoading = false
             }
-        }
-    }
-
-    fun searchWeb() {
-        if (input.isNotBlank()) addIngredients(input)
-        val names = pantry.filter { it.on }.map { it.name }
-        if (names.isEmpty()) {
-            error = "Switch on ingredients before searching."
-            return
-        }
-        val cuisinePart = if (cuisine == "Any") "" else "$cuisine "
-        val query = Uri.encode("${cuisinePart}recipes with ${names.joinToString(" ")}")
-        try {
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=$query"))
-                    .addCategory(Intent.CATEGORY_BROWSABLE)
-            )
-        } catch (e: Exception) {
-            error = "Couldn't open a browser."
         }
     }
 
@@ -858,7 +854,11 @@ fun RecipeApp() {
         )
     }
 
+    var showTutorial by remember { mutableStateOf(false) }
+    if (showTutorial) TutorialDialog { showTutorial = false }
+
     val showNav = screen in listOf(Screen.Home, Screen.Community, Screen.Saved, Screen.Cart) && !WindowInsets.isImeVisible
+    CompositionLocalProvider(LocalOpenTutorial provides { showTutorial = true }) {
     Column(
         Modifier
             .fillMaxSize()
@@ -962,6 +962,7 @@ fun RecipeApp() {
                 onRemove = { removeIngredient(it) },
                 onRemoveMany = { removeIngredients(it) },
                 onSetAll = { setAllIngredients(it) },
+                onReorderPantry = { from, to -> movePantry(from, to) },
                 cuisine = cuisine,
                 onCuisine = { cuisine = it },
                 customCuisines = customCuisines,
@@ -976,6 +977,8 @@ fun RecipeApp() {
                 onRemoveTaste = { removeCustomTaste(it) },
                 difficulty = difficulty,
                 onDifficulty = { setDifficulty(it) },
+                maxMinutes = maxMinutes,
+                onMaxMinutes = { setMaxMinutes(it) },
                 dietaryRestrictions = dietaryRestrictions,
                 activeRestrictions = activeRestrictions,
                 onAddRestriction = { addRestriction(it) },
@@ -998,8 +1001,7 @@ fun RecipeApp() {
                 isLoading = isLoading,
                 error = error,
                 onFind = { generate() },
-                onCookDish = { cookDish(it) },
-                onWeb = { searchWeb() }
+                onCookDish = { cookDish(it) }
             )
         }
         }
@@ -1012,11 +1014,11 @@ fun RecipeApp() {
                     else -> NavTab.Home
                 },
                 badges = mapOf(
-                    NavTab.Saved to saved.size,
                     NavTab.Cart to cart.count { !it.bought }
                 ),
                 onSelect = { openTab(it) }
             )
         }
+    }
     }
 }

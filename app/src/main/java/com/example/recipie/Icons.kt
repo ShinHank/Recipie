@@ -98,6 +98,9 @@ internal enum class LucideKind(val paths: List<String>) {
         )
     ),
     Check(listOf("M20 6 9 17l-5-5")),
+    Search(listOf("M21 21l-4.34-4.34", "M19 11A8 8 0 1 1 3 11A8 8 0 1 1 19 11")),
+    X(listOf("M18 6 6 18", "m6 6 12 12")),
+    Info(listOf("M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12", "M12 16v-4", "M12 8h.01")),
     Plus(listOf("M5 12h14", "M12 5v14")),
     Ban(listOf("M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12", "m4.9 4.9 14.2 14.2")),
     Download(listOf("M12 15V3", "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m7 10 5 5 5-5")),

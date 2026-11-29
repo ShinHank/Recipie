@@ -1,5 +1,10 @@
 package com.example.recipie
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,6 +27,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,6 +48,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -161,19 +173,17 @@ internal fun ProfileButton(signedIn: Boolean, name: String?, onClick: () -> Unit
 }
 
 /**
- * Colourful page header shared by the Community, Saved and Cart tabs: icon tile + profile button on top,
- * big title, subtitle and a row of small stat pills.
+ * Colourful page header shared by the Community, Saved and Cart tabs: recipie wordmark + profile button on top,
+ * big title and subtitle.
  */
 @Composable
 internal fun TabHero(
     title: String,
     subtitle: String,
     color: Color,
-    icon: LucideKind,
     signedIn: Boolean,
     accountName: String?,
     onProfile: () -> Unit,
-    stats: List<String> = emptyList(),
     trailing: @Composable () -> Unit = {}
 ) {
     Column(
@@ -184,17 +194,18 @@ internal fun TabHero(
             .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 26.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White)
-                    .border(2.dp, RpInk, RoundedCornerShape(16.dp)),
-                contentAlignment = Alignment.Center
-            ) { LucideIcon(icon, RpInk, 24.dp) }
+            Image(
+                painter = painterResource(id = R.drawable.wordmark_dark),
+                contentDescription = "recipie",
+                modifier = Modifier
+                    .height(34.dp)
+                    .offset(y = (-2).dp),
+                contentScale = ContentScale.Fit
+            )
             Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 trailing()
+                IconPill(LucideKind.Info, "How it works", LocalOpenTutorial.current)
                 ProfileButton(signedIn, accountName, onProfile)
             }
         }
@@ -211,22 +222,64 @@ internal fun TabHero(
         )
         Spacer(Modifier.height(4.dp))
         Text(subtitle, color = RpInk.copy(alpha = 0.75f), fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        if (stats.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                stats.forEach { s ->
-                    val shape = RoundedCornerShape(16.dp)
-                    Box(
-                        Modifier
-                            .clip(shape)
-                            .background(Color.White)
-                            .border(1.5.dp, RpInk, shape)
-                            .padding(horizontal = 12.dp, vertical = 5.dp)
-                    ) {
-                        Text(s, color = RpInk, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                    }
-                }
+    }
+}
+
+/** A real-looking search bar: magnifier icon, placeholder, and a clear (x) button once something is typed. */
+@Composable
+internal fun SearchBar(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(26.dp)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(shape)
+            .background(Color.White)
+            .border(2.dp, RpInk, shape)
+            .padding(start = 16.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        LucideIcon(LucideKind.Search, RpInk, 20.dp)
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) {
+                Text(
+                    placeholder,
+                    color = RpMuted,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = TextStyle(color = RpInk, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                cursorBrush = SolidColor(RpInk),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (value.isNotEmpty()) {
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .clickable { onValueChange("") }
+                    .semantics {
+                        contentDescription = "Clear search"
+                        role = Role.Button
+                    },
+                contentAlignment = Alignment.Center
+            ) { LucideIcon(LucideKind.X, RpInk, 18.dp) }
         }
     }
 }
@@ -338,4 +391,168 @@ internal fun ConfirmRemoveDialog(title: String, text: String, onConfirm: () -> U
 @Composable
 internal fun HintText(text: String) {
     Text(text, color = RpMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+}
+
+/** Pastel palette cycled through chips so the filter/option screens aren't all grey outlines. */
+internal val ChipPalette = listOf(RpMustard, RpMint, RpPeach)
+
+/** Tile colour by cooking time: quick = mint, medium = mustard, long = peach, unknown = neutral. */
+internal fun minutesColor(minutes: Int?): Color = when {
+    minutes == null -> RpOff
+    minutes <= 15 -> RpMint
+    minutes <= 30 -> RpMustard
+    else -> RpPeach
+}
+
+/** Opens the "how it works" tutorial from any header. Provided once in RecipeApp. */
+internal val LocalOpenTutorial = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> { {} }
+
+@Composable
+internal fun TutorialDialog(onDismiss: () -> Unit) {
+    val sections = listOf(
+        Triple("Home · your kitchen", RpMustard, "Tap an ingredient to switch it on or off. Tap Edit (or hold one) to select ingredients to delete, and hold then drag a chip to reorder them. The magnifier searches, the sliders icon selects or unselects everything."),
+        Triple("Home · preferences", RpMint, "Pick a cuisine, cooking difficulty, cooking time and tastes. Selected options turn green. Max ingredients limits how long each recipe's list is."),
+        Triple("Home · dietary restrictions", RpPeach, "Turn a restriction on (red) and recipes avoid it. Ingredients that conflict are marked and switched off."),
+        Triple("Find recipes", RpTomato, "Generates recipes from your switched-on ingredients. Cook a specific dish ignores your kitchen and writes a recipe for any dish you name."),
+        Triple("Recipe cards", RpMustard, "The coloured tile shows cooking time: mint is 15 min or less, mustard up to 30, peach longer. Tap a card for ingredients and steps. Green items you have, red items are missing, and you can add those to your Cart."),
+        Triple("Saved & cookbooks", RpMint, "Save recipes you like. Hold a saved recipe to add it to a cookbook, swipe it left to delete it. Open a cookbook to edit, share or delete it."),
+        Triple("Community", RpMustard, "Browse recipes and cookbooks shared by other cooks. Save the ones you like, and share your own from Saved. Use search, Filter and the sort switch to narrow things down."),
+        Triple("Cart", RpPeach, "Missing ingredients land here. Tick them off as you shop and clear what you've bought.")
+    )
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("How recipie works", fontWeight = FontWeight.ExtraBold, color = RpInk) },
+        text = {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                sections.forEach { (title, color, body) ->
+                    Column {
+                        val shape = RoundedCornerShape(12.dp)
+                        Box(
+                            Modifier
+                                .clip(shape)
+                                .background(color)
+                                .border(1.5.dp, RpInk, shape)
+                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                        ) {
+                            Text(title, color = if (color == RpTomato) Color.White else RpInk, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(body, color = RpInk, fontSize = 13.sp, lineHeight = 18.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Got it", fontWeight = FontWeight.ExtraBold, color = RpGreen) }
+        }
+    )
+}
+
+/** Full-screen cookbook layout: coloured header (title, meta, actions) over a scrolling body. */
+@Composable
+internal fun CookbookScaffold(
+    title: String,
+    description: String,
+    meta: String,
+    color: Color,
+    onClose: () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(RpCream)
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(color, RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
+                    .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 22.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val tile = RoundedCornerShape(16.dp)
+                    Box(
+                        Modifier
+                            .size(46.dp)
+                            .clip(tile)
+                            .background(Color.White)
+                            .border(2.dp, RpInk, tile),
+                        contentAlignment = Alignment.Center
+                    ) { LucideIcon(LucideKind.BookOpen, RpInk, 24.dp) }
+                    Spacer(Modifier.weight(1f))
+                    IconPill(LucideKind.X, "Close", onClose)
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    title,
+                    color = RpInk,
+                    fontSize = 30.sp,
+                    lineHeight = 32.sp,
+                    letterSpacing = (-1).sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                if (description.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(description, color = RpInk.copy(alpha = 0.75f), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(meta, color = RpInk.copy(alpha = 0.75f), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    content = actions
+                )
+            }
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
+                content = content
+            )
+        }
+    }
+}
+
+@Composable
+internal fun CookbookActionButton(
+    label: String,
+    fill: Color,
+    textColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    outline: Color = RpInk,
+    icon: LucideKind? = null,
+    enabled: Boolean = true
+) {
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        modifier
+            .height(46.dp)
+            .clip(shape)
+            .background(fill)
+            .border(2.dp, outline, shape)
+            .clickable(enabled = enabled) { onClick() }
+            .semantics { role = Role.Button },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        if (icon != null) {
+            LucideIcon(icon, textColor, 16.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(label, color = textColor, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+    }
 }

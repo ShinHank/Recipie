@@ -70,11 +70,9 @@ internal fun CartScreen(
             title = "Shopping",
             subtitle = if (cart.isEmpty()) "Nothing to buy yet." else "Tick things off as you shop.",
             color = RpPeach,
-            icon = LucideKind.ShoppingCart,
             signedIn = signedIn,
             accountName = accountName,
-            onProfile = onOpenAccount,
-            stats = listOf("$unboughtCount to buy", "$boughtCount bought")
+            onProfile = onOpenAccount
         )
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 24.dp)) {
             // Add item: same input style as the rest of the app
@@ -161,7 +159,7 @@ internal fun CartScreen(
                             Modifier
                                 .size(26.dp)
                                 .clip(CircleShape)
-                                .background(if (item.bought) RpInk else Color.Transparent)
+                                .background(if (item.bought) RpGreen else Color.Transparent)
                                 .border(2.dp, RpInk, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
@@ -174,8 +172,6 @@ internal fun CartScreen(
                                 color = RpInk,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                                 textDecoration = if (item.bought) TextDecoration.LineThrough else TextDecoration.None
                             )
                             if (item.recipeTitle.isNotBlank() && item.recipeTitle != "Custom") {
@@ -183,9 +179,7 @@ internal fun CartScreen(
                                     "For ${item.recipeTitle}",
                                     color = RpTomato,
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }

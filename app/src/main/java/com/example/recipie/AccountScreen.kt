@@ -90,7 +90,7 @@ internal fun AccountScreen(
                     Modifier
                         .height(50.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(if (editName.trim() == username) RpMuted else RpInk)
+                        .background(if (editName.trim() == username) RpMuted else RpTomato)
                         .clickable { onSaveUsername(editName) }
                         .padding(horizontal = 20.dp),
                     contentAlignment = Alignment.Center
@@ -104,7 +104,7 @@ internal fun AccountScreen(
                     .fillMaxWidth()
                     .height(52.dp)
                     .clip(RoundedCornerShape(26.dp))
-                    .background(RpInk)
+                    .background(RpTomato)
                     .clickable { onSignOut() },
                 contentAlignment = Alignment.Center
             ) {
@@ -129,7 +129,7 @@ internal fun AccountScreen(
                     .fillMaxWidth()
                     .height(52.dp)
                     .clip(RoundedCornerShape(26.dp))
-                    .background(if (busy) RpMuted else RpInk)
+                    .background(if (busy) RpMuted else RpTomato)
                     .clickable(enabled = !busy) { onSubmit(mail, pass, create, newName) },
                 contentAlignment = Alignment.Center
             ) {

@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,7 +71,7 @@ internal fun CuisineChip(
     Row(
         Modifier
             .clip(shape)
-            .background(if (selected) RpInk else Color.Transparent)
+            .background(if (selected) RpGreen else Color.Transparent)
             .border(1.5.dp, if (selected) RpInk else RpMuted, shape),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -197,6 +198,7 @@ internal fun SearchField(value: String, onChange: (String) -> Unit, placeholder:
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun RecipeCard(
     recipe: Recipe,
@@ -216,6 +218,7 @@ internal fun RecipeCard(
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
     val minutes = minutesOf(recipe.time)
     val fg = if (featured) Color.White else RpInk
     val sub = if (featured) Color.White else RpMuted
@@ -229,7 +232,15 @@ internal fun RecipeCard(
             .clip(shape)
             .background(if (featured) RpTomato else Color.White)
             .then(if (featured) Modifier else Modifier.border(2.dp, RpInk, shape))
-            .clickable { expanded = !expanded }
+            .combinedClickable(
+                onClick = { expanded = !expanded },
+                onLongClick = onAddToCookbook?.let { add ->
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        add()
+                    }
+                }
+            )
             .padding(if (featured) 22.dp else 14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -238,7 +249,7 @@ internal fun RecipeCard(
                     Modifier
                         .size(64.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(tileColor),
+                        .background(minutesColor(minutes)),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
@@ -301,19 +312,28 @@ internal fun RecipeCard(
             Spacer(Modifier.height(14.dp))
             Text("Ingredients", color = fg, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.height(4.dp))
-            val (availableColor, missingColor) = if (featured) {
-                Color(0xFFA7F3D0) to Color(0xFFFFB4AB)
-            } else {
-                Color(0xFF2E7D32) to Color(0xFFD32F2F)
-            }
+            val availableColor = Color(0xFF2E7D32)
+            val missingColor = Color(0xFFD32F2F)
             val (availableList, missingList) = recipe.ingredients.partition { item ->
                 isIngredientAvailable(item, userIngredients)
             }
-            availableList.forEach {
-                Text("• $it", color = availableColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            }
-            missingList.forEach {
-                Text("• $it", color = missingColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (featured) Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White)
+                            .padding(10.dp)
+                        else Modifier
+                    )
+            ) {
+                availableList.forEach {
+                    Text("• $it", color = availableColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+                missingList.forEach {
+                    Text("• $it", color = missingColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
             }
             if (onAddToCart != null && missingList.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
@@ -357,46 +377,58 @@ internal fun RecipeCard(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
-            val pillShape = RoundedCornerShape(16.dp)
             if (onAddToCookbook != null) {
-                Box(
-                    Modifier
-                        .clip(pillShape)
-                        .border(1.5.dp, if (featured) Color.White else RpInk, pillShape)
-                        .clickable { onAddToCookbook() }
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                ) {
-                    Text("+ Cookbook", color = fg, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                }
-                Spacer(Modifier.width(6.dp))
+                Text(
+                    "Hold to add to cookbook",
+                    color = sub,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
-            if (secondaryLabel != null) {
-                Box(
-                    Modifier
-                        .clip(pillShape)
-                        .border(1.5.dp, if (featured) Color.White else RpInk, pillShape)
-                        .clickable { onSecondary() }
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                ) {
-                    Text(secondaryLabel, color = fg, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+        }
+        val buttonCount = listOf(secondaryLabel != null, actionLabel.isNotBlank()).count { it }
+        if (buttonCount > 0) {
+            Spacer(Modifier.height(12.dp))
+            val pillShape = RoundedCornerShape(20.dp)
+            val fill = buttonCount > 1
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = if (fill) Arrangement.spacedBy(8.dp) else Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val btnMod: Modifier = if (fill) Modifier.weight(1f) else Modifier
+                if (secondaryLabel != null) {
+                    Box(
+                        btnMod
+                            .height(40.dp)
+                            .clip(pillShape)
+                            .border(1.5.dp, if (featured) Color.White else RpInk, pillShape)
+                            .clickable { onSecondary() }
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(secondaryLabel, color = fg, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    }
                 }
-                Spacer(Modifier.width(6.dp))
-            }
-            if (actionLabel.isNotBlank()) {
-                Box(
-                    Modifier
-                        .clip(pillShape)
-                        .background(if (actionFilled) RpMustard else Color.Transparent)
-                        .border(1.5.dp, if (featured) Color.White else RpInk, pillShape)
-                        .clickable { onAction() }
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                ) {
-                    Text(
-                        actionLabel,
-                        color = if (actionFilled) RpInk else fg,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                if (actionLabel.isNotBlank()) {
+                    Box(
+                        btnMod
+                            .height(40.dp)
+                            .clip(pillShape)
+                            .background(if (actionFilled) RpMustard else Color.Transparent)
+                            .border(1.5.dp, if (featured) Color.White else RpInk, pillShape)
+                            .clickable { onAction() }
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            actionLabel,
+                            color = if (actionFilled) RpInk else fg,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
