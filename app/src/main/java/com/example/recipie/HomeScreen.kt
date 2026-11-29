@@ -174,6 +174,10 @@ internal fun HomeScreen(
 
     if (showDish) {
         AlertDialog(
+            containerColor = RpDialogContainer,
+            shape = RpDialogShape,
+            titleContentColor = RpInk,
+            textContentColor = RpInk,
             onDismissRequest = { showDish = false },
             title = { Text("Cook a specific dish", fontWeight = FontWeight.ExtraBold, color = RpInk) },
             text = {
@@ -194,7 +198,7 @@ internal fun HomeScreen(
                         showDish = false
                         onCookDish(dishInput)
                     }
-                ) { Text("Cook", fontWeight = FontWeight.ExtraBold, color = if (dishInput.isBlank() || isLoading) RpMuted else RpTomato) }
+                ) { Text("Cook", fontWeight = FontWeight.ExtraBold, color = if (dishInput.isBlank() || isLoading) RpMuted else RpInk) }
             },
             dismissButton = { TextButton(onClick = { showDish = false }) { Text("Cancel", color = RpInk) } }
         )
@@ -386,7 +390,7 @@ internal fun HomeScreen(
                             Modifier
                                 .height(40.dp)
                                 .clip(RoundedCornerShape(20.dp))
-                                .background(if (editMode) RpGreen else Color.Transparent)
+                                .background(if (editMode) RpInk else Color.Transparent)
                                 .border(1.5.dp, RpInk, RoundedCornerShape(20.dp))
                                 .clickable {
                                     editMode = !editMode
@@ -540,8 +544,6 @@ internal fun HomeScreen(
                             }
                         }
                         if (editMode) {
-                            Spacer(Modifier.height(10.dp))
-                            HintText("Hold and drag a chip to reorder")
                             // Always present in edit mode (greyed until something is selected) so nothing jumps.
                             Spacer(Modifier.height(14.dp))
                             Box(
@@ -814,9 +816,6 @@ internal fun HomeScreen(
                                     fontWeight = FontWeight.ExtraBold
                                 )
                             }
-                        } else {
-                            Spacer(Modifier.height(8.dp))
-                            HintText("Tap to turn on or off · hold to delete")
                         }
                     }
                 }
@@ -839,10 +838,10 @@ internal fun HomeScreen(
                             val isOwn = item == "+ Your own"
                             val isCustom = customCuisines.contains(item)
                             val selected = item == cuisine
-                            val bg = if (isOwn && showCustom) RpMustard else if (selected) RpGreen
+                            val bg = if (isOwn && showCustom) RpMustard
                             else if (isOwn) Color.White else ChipPalette[(rowIdx + colIdx) % ChipPalette.size]
                             val borderCol = RpInk
-                            val textCol = if (selected) Color.White else RpInk
+                            val textCol = RpInk
 
                             Box(
                                 Modifier
@@ -850,7 +849,7 @@ internal fun HomeScreen(
                                     .height(40.dp)
                                     .clip(RoundedCornerShape(22.dp))
                                     .background(bg)
-                                    .border(1.5.dp, borderCol, RoundedCornerShape(22.dp))
+                                    .border(if (selected) 3.5.dp else 1.5.dp, borderCol, RoundedCornerShape(22.dp))
                                     .then(
                                         // Only your own cuisines can be removed; the built-in ones never can.
                                         if (isCustom) Modifier.holdToActivate(700L, item) {
@@ -890,9 +889,6 @@ internal fun HomeScreen(
                     Spacer(Modifier.height(8.dp))
                 }
 
-                if (customCuisines.isNotEmpty() && !showCustom) {
-                    HintText("Hold one of your own cuisines to delete it")
-                }
                 if (showCustom) {
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -934,9 +930,9 @@ internal fun HomeScreen(
                             "Hard" -> RpPeach
                             else -> Color.White
                         }
-                        val bg = if (selected) RpGreen else tint
+                        val bg = tint
                         val borderCol = RpInk
-                        val textCol = if (selected) Color.White else RpInk
+                        val textCol = RpInk
 
                         Box(
                             Modifier
@@ -944,7 +940,7 @@ internal fun HomeScreen(
                                 .height(40.dp)
                                 .clip(RoundedCornerShape(22.dp))
                                 .background(bg)
-                                .border(1.5.dp, borderCol, RoundedCornerShape(22.dp))
+                                .border(if (selected) 3.5.dp else 1.5.dp, borderCol, RoundedCornerShape(22.dp))
                                 .clickable { onDifficulty(option) },
                             contentAlignment = Alignment.Center
                         ) {
@@ -979,14 +975,14 @@ internal fun HomeScreen(
                                 .weight(1f)
                                 .height(40.dp)
                                 .clip(RoundedCornerShape(22.dp))
-                                .background(if (selected) RpGreen else tint)
-                                .border(1.5.dp, RpInk, RoundedCornerShape(22.dp))
+                                .background(tint)
+                                .border(if (selected) 3.5.dp else 1.5.dp, RpInk, RoundedCornerShape(22.dp))
                                 .clickable { onMaxMinutes(m) },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 if (m == null) "Any" else "≤ $m min",
-                                color = if (selected) Color.White else RpInk,
+                                color = RpInk,
                                 fontSize = 13.sp,
                                 maxLines = 1,
                                 fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
@@ -1010,8 +1006,8 @@ internal fun HomeScreen(
                         Row(
                             Modifier
                                 .clip(shape)
-                                .background(if (selected) RpGreen else ChipPalette[tasteIdx % ChipPalette.size])
-                                .border(1.5.dp, RpInk, shape)
+                                .background(ChipPalette[tasteIdx % ChipPalette.size])
+                                .border(if (selected) 3.5.dp else 1.5.dp, RpInk, shape)
                                 .then(
                                     if (isCustomTaste) Modifier.holdToActivate(700L, taste) {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1024,11 +1020,11 @@ internal fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             if (selected) {
-                                RpIcon(RpIconKind.Check, Color.White, 14.dp)
+                                RpIcon(RpIconKind.Check, RpInk, 14.dp)
                             }
                             Text(
                                 taste,
-                                color = if (selected) Color.White else RpInk,
+                                color = RpInk,
                                 fontSize = 14.sp,
                                 fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
                             )
@@ -1045,10 +1041,6 @@ internal fun HomeScreen(
                     ) {
                         Text("+ Your own", color = RpInk, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                     }
-                }
-                if (customTastes.isNotEmpty() && !showCustomTaste) {
-                    Spacer(Modifier.height(8.dp))
-                    HintText("Hold one of your own tastes to delete it")
                 }
                 if (showCustomTaste) {
                     Spacer(Modifier.height(12.dp))
@@ -1132,13 +1124,6 @@ internal fun HomeScreen(
                         max = 20,
                         onChange = { onMaxIngredientsChange(it.coerceIn(2, 20)) }
                     )
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("2", color = RpMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text("20", color = RpMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
                 }
             }
         }

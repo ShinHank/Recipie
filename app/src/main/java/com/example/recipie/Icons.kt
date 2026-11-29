@@ -98,6 +98,12 @@ internal enum class LucideKind(val paths: List<String>) {
         )
     ),
     Check(listOf("M20 6 9 17l-5-5")),
+    Pencil(
+        listOf(
+            "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z",
+            "m15 5 4 4"
+        )
+    ),
     Search(listOf("M21 21l-4.34-4.34", "M19 11A8 8 0 1 1 3 11A8 8 0 1 1 19 11")),
     X(listOf("M18 6 6 18", "m6 6 12 12")),
     Info(listOf("M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12", "M12 16v-4", "M12 8h.01")),
@@ -151,6 +157,7 @@ internal enum class LucideKind(val paths: List<String>) {
         )
     ),
     ChevronDown(listOf("m6 9 6 6 6-6")),
+    ArrowLeft(listOf("m12 19-7-7 7-7", "M19 12H5")),
     Minus(listOf("M5 12h14")),
     ShoppingBasket(
         listOf(

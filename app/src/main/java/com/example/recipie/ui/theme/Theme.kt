@@ -22,21 +22,22 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = Forest,
+    primary = Ink,
     onPrimary = Color.White,
     secondary = Orange,
     tertiary = Forest,
     background = Cream,
     surface = Color.White,
+    surfaceContainerHigh = Cream,
     onBackground = Ink,
     onSurface = Ink
 )
 
 @Composable
 fun RecipieTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = false, // the app is always cream/white, never follows system dark mode
     // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false, // never take colours from the wallpaper/system
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {

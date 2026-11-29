@@ -68,7 +68,7 @@ internal fun CartScreen(
     ) {
         TabHero(
             title = "Shopping",
-            subtitle = if (cart.isEmpty()) "Nothing to buy yet." else "Tick things off as you shop.",
+            subtitle = if (cart.isEmpty()) "Nothing to buy yet." else cart.count { !it.bought }.let { if (it == 0) "All bought" else "$it left to buy" },
             color = RpPeach,
             signedIn = signedIn,
             accountName = accountName,
@@ -105,7 +105,7 @@ internal fun CartScreen(
                     Modifier
                         .height(46.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(RpMustard)
+                        .background(LocalTabAccent.current)
                         .clickable { addNow() }
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center

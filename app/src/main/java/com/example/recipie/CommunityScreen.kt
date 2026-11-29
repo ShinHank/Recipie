@@ -169,7 +169,7 @@ internal fun CommunityScreen(
         SearchBar(
             value = query,
             onValueChange = { query = it },
-            placeholder = if (activeTab == 0) "Search title, cuisine, ingredient or cook" else "Search community cookbooks"
+            placeholder = ""
         )
         if (activeTab == 0) {
             Spacer(Modifier.height(10.dp))
@@ -219,7 +219,7 @@ internal fun CommunityScreen(
                     if (activeFilters > 0) {
                         Text(
                             "Unselect all",
-                            color = RpTomato,
+                            color = RpInk,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier
@@ -442,7 +442,7 @@ internal fun CommunityScreen(
                             }
                             Text(
                                 "${cb.recipes.size} ${if (cb.recipes.size == 1) "recipe" else "recipes"}",
-                                color = RpTomato,
+                                color = RpInk,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -492,7 +492,6 @@ internal fun CommunityScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text("Open", color = RpInk, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                                LucideIcon(LucideKind.BookOpen, RpInk, 14.dp)
                             }
                         }
                     }
@@ -557,7 +556,7 @@ private fun CommunityCookbookDetailModal(
                 enabled = !alreadySaved
             )
             if (mine) {
-                CookbookActionButton("Unshare", Color.White, RpTomato, onUnshare, Modifier.weight(1f), outline = RpTomato)
+                CookbookActionButton("Unshare", RpInk, Color.White, onUnshare, Modifier.weight(1f))
             }
         }
     ) {
