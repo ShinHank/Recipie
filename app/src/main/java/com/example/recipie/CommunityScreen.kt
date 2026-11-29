@@ -134,14 +134,14 @@ internal fun CommunityScreen(
             Box(
                 Modifier
                     .clip(tabShape)
-                    .background(if (activeTab == 0) RpGreen else Color.White)
+                    .background(if (activeTab == 0) RpMustard else Color.White)
                     .border(1.5.dp, RpInk, tabShape)
                     .clickable { activeTab = 0 }
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Text(
                     "Recipes (${items.size})",
-                    color = if (activeTab == 0) Color.White else RpInk,
+                    color = RpInk,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
@@ -239,8 +239,8 @@ internal fun CommunityScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        CuisineChip("All", activeCuisine == null, { cuisineFilter = null })
-                        cuisines.forEach { c -> CuisineChip(c, activeCuisine == c, { cuisineFilter = if (activeCuisine == c) null else c }) }
+                        CuisineChip("All", activeCuisine == null, { cuisineFilter = null }, selectedColor = RpMustard)
+                        cuisines.forEach { c -> CuisineChip(c, activeCuisine == c, { cuisineFilter = if (activeCuisine == c) null else c }, selectedColor = RpMustard) }
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -255,14 +255,14 @@ internal fun CommunityScreen(
                                 .weight(1f)
                                 .height(38.dp)
                                 .clip(chipShape)
-                                .background(if (on) RpGreen else Color.Transparent)
+                                .background(if (on) RpMustard else Color.Transparent)
                                 .border(1.5.dp, if (on) RpInk else RpMuted, chipShape)
                                 .clickable { difficulty = d },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 d ?: "Any",
-                                color = if (on) Color.White else RpInk,
+                                color = RpInk,
                                 fontSize = 13.sp,
                                 fontWeight = if (on) FontWeight.ExtraBold else FontWeight.Medium
                             )
@@ -281,14 +281,14 @@ internal fun CommunityScreen(
                                 .weight(1f)
                                 .height(38.dp)
                                 .clip(chipShape)
-                                .background(if (on) RpGreen else Color.Transparent)
+                                .background(if (on) RpMustard else Color.Transparent)
                                 .border(1.5.dp, if (on) RpInk else RpMuted, chipShape)
                                 .clickable { maxMinutes = m },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 if (m == null) "Any" else "$m min",
-                                color = if (on) Color.White else RpInk,
+                                color = RpInk,
                                 fontSize = 13.sp,
                                 fontWeight = if (on) FontWeight.ExtraBold else FontWeight.Medium
                             )
@@ -327,13 +327,13 @@ internal fun CommunityScreen(
                             .weight(1f)
                             .height(38.dp)
                             .clip(RoundedCornerShape(17.dp))
-                            .background(if (on) RpGreen else Color.Transparent)
+                            .background(if (on) RpMustard else Color.Transparent)
                             .clickable { onSort(value) },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             label,
-                            color = if (on) Color.White else RpInk,
+                            color = RpInk,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -591,7 +591,7 @@ private fun FilterToggleRow(label: String, on: Boolean, onToggle: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (on) RpMint else RpOff)
+            .background(if (on) RpMustard else RpOff)
             .border(1.5.dp, if (on) RpInk else RpOffBorder, shape)
             .clickable { onToggle() }
             .padding(horizontal = 14.dp, vertical = 11.dp),
@@ -602,7 +602,7 @@ private fun FilterToggleRow(label: String, on: Boolean, onToggle: () -> Unit) {
             Modifier
                 .size(22.dp)
                 .clip(CircleShape)
-                .background(if (on) RpGreen else Color.Transparent)
+                .background(if (on) RpInk else Color.Transparent)
                 .border(2.dp, if (on) RpInk else RpOffBorder, CircleShape),
             contentAlignment = Alignment.Center
         ) {

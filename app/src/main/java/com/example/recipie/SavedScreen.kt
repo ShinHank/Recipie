@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -249,14 +250,14 @@ private fun SavedList(
             Box(
                 Modifier
                     .clip(tabShape)
-                    .background(if (activeTab == 0) RpGreen else Color.White)
+                    .background(if (activeTab == 0) RpMint else Color.White)
                     .border(1.5.dp, RpInk, tabShape)
                     .clickable { activeTab = 0 }
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Text(
                     "Recipes (${saved.size})",
-                    color = if (activeTab == 0) Color.White else RpInk,
+                    color = RpInk,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
@@ -264,7 +265,7 @@ private fun SavedList(
             Box(
                 Modifier
                     .clip(tabShape)
-                    .background(if (activeTab == 1) RpMustard else Color.White)
+                    .background(if (activeTab == 1) RpMint else Color.White)
                     .border(1.5.dp, RpInk, tabShape)
                     .clickable { activeTab = 1 }
                     .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -352,9 +353,9 @@ private fun SavedList(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            CuisineChip("All", activeFilter == null, { cuisineFilter = null })
+                            CuisineChip("All", activeFilter == null, { cuisineFilter = null }, selectedColor = RpMint)
                             cuisinesPresent.forEach { c ->
-                                CuisineChip(c, activeFilter == c, { cuisineFilter = if (activeFilter == c) null else c })
+                                CuisineChip(c, activeFilter == c, { cuisineFilter = if (activeFilter == c) null else c }, selectedColor = RpMint)
                             }
                         }
                     }
@@ -366,9 +367,9 @@ private fun SavedList(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            CuisineChip("Any", difficultyFilter == null, { difficultyFilter = null })
+                            CuisineChip("Any", difficultyFilter == null, { difficultyFilter = null }, selectedColor = RpMint)
                             difficultiesPresent.forEach { d ->
-                                CuisineChip(d, difficultyFilter == d, { difficultyFilter = if (difficultyFilter == d) null else d })
+                                CuisineChip(d, difficultyFilter == d, { difficultyFilter = if (difficultyFilter == d) null else d }, selectedColor = RpMint)
                             }
                         }
                     }
@@ -379,16 +380,16 @@ private fun SavedList(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        CuisineChip("Any", timeFilter == null, { timeFilter = null })
+                        CuisineChip("Any", timeFilter == null, { timeFilter = null }, selectedColor = RpMint)
                         listOf(15, 30, 60).forEach { m ->
-                            CuisineChip("≤ $m min", timeFilter == m, { timeFilter = if (timeFilter == m) null else m })
+                            CuisineChip("≤ $m min", timeFilter == m, { timeFilter = if (timeFilter == m) null else m }, selectedColor = RpMint)
                         }
                     }
                     Spacer(Modifier.height(14.dp))
                     SectionLabel("KITCHEN")
                     Spacer(Modifier.height(8.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CuisineChip("Can make now", readyOnly, { readyOnly = !readyOnly })
+                        CuisineChip("Can make now", readyOnly, { readyOnly = !readyOnly }, selectedColor = RpMint)
                     }
                 }
             }
@@ -564,62 +565,161 @@ private fun AddToCookbookModal(
     onDismiss: () -> Unit
 ) {
     var newName by remember { mutableStateOf("") }
-    AlertDialog(
+    val cardShape = RoundedCornerShape(28.dp)
+    androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add to Cookbook", fontWeight = FontWeight.ExtraBold) },
-        text = {
-            Column(Modifier.fillMaxWidth()) {
-                Text("Select cookbooks for \"${recipe.title}\":", fontSize = 13.sp, color = RpMuted)
-                Spacer(Modifier.height(12.dp))
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            Modifier
+                .padding(horizontal = 20.dp, vertical = 24.dp)
+                .fillMaxWidth()
+                .heightIn(max = 620.dp)
+                .clip(cardShape)
+                .background(RpCream)
+                .border(2.dp, RpInk, cardShape)
+        ) {
+            // Header: mint, like the Saved tab
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(RpMint)
+                    .padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val tile = RoundedCornerShape(16.dp)
+                Box(
+                    Modifier
+                        .size(46.dp)
+                        .clip(tile)
+                        .background(Color.White)
+                        .border(2.dp, RpInk, tile),
+                    contentAlignment = Alignment.Center
+                ) { LucideIcon(LucideKind.BookOpen, RpInk, 24.dp) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Add to cookbook", color = RpInk, fontSize = 22.sp, letterSpacing = (-0.5).sp, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        recipe.title,
+                        color = RpInk.copy(alpha = 0.75f),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
+                IconPill(LucideKind.X, "Close", onDismiss)
+            }
+
+            Column(
+                Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)
+            ) {
                 if (cookbooks.isEmpty()) {
-                    Text("No cookbooks yet. Create one below!", fontSize = 13.sp, color = RpMuted)
+                    val empty = RoundedCornerShape(18.dp)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(empty)
+                            .background(Color.White)
+                            .border(1.5.dp, RpOffBorder, empty)
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("No cookbooks yet", color = RpInk, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                        Spacer(Modifier.height(2.dp))
+                        Text("Create your first one below.", color = RpMuted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
                 } else {
+                    SectionLabel("YOUR COOKBOOKS")
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Tap to add or remove this recipe",
+                        color = RpMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(Modifier.height(10.dp))
                     cookbooks.forEach { cb ->
                         val inCookbook = recipe.key in cb.recipeKeys
-                        val shape = RoundedCornerShape(16.dp)
+                        val shape = RoundedCornerShape(18.dp)
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 6.dp)
+                                .padding(bottom = 8.dp)
                                 .clip(shape)
-                                .background(if (inCookbook) RpMint else RpOff)
-                                .border(1.5.dp, if (inCookbook) RpInk else RpOffBorder, shape)
+                                .background(if (inCookbook) RpMint else Color.White)
+                                .border(if (inCookbook) 2.dp else 1.5.dp, if (inCookbook) RpInk else RpOffBorder, shape)
                                 .clickable { onToggleCookbook(cb) }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(cb.name, color = RpInk, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    if (inCookbook) "Added" else "Add",
-                                    color = RpInk,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                LucideIcon(if (inCookbook) LucideKind.Check else LucideKind.Plus, RpInk, 14.dp)
+                            Box(
+                                Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(if (inCookbook) RpInk else Color.Transparent)
+                                    .border(2.dp, if (inCookbook) RpInk else RpOffBorder, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (inCookbook) LucideIcon(LucideKind.Check, Color.White, 14.dp)
                             }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    cb.name,
+                                    color = RpInk,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                                val n = cb.recipeKeys.size
+                                Text(
+                                    if (n == 1) "1 recipe" else "$n recipes",
+                                    color = RpMuted,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            Text(
+                                if (inCookbook) "Added" else "Add",
+                                color = RpInk,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
                         }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
-                Text("Create new cookbook:", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                SearchField(newName, { newName = it }, "New cookbook name")
+
+                Spacer(Modifier.height(14.dp))
+                SectionLabel("NEW COOKBOOK")
+                Spacer(Modifier.height(8.dp))
+                SearchField(newName, { newName = it }, "Name your cookbook")
+                Spacer(Modifier.height(10.dp))
+                val canCreate = newName.isNotBlank()
+                CookbookActionButton(
+                    label = "Create & add",
+                    fill = if (canCreate) RpTomato else RpOff,
+                    textColor = if (canCreate) Color.White else RpOffText,
+                    onClick = {
+                        onCreateAndAdd(newName.trim())
+                        onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    outline = if (canCreate) RpInk else RpOffBorder,
+                    icon = LucideKind.Plus,
+                    enabled = canCreate
+                )
             }
-        },
-        confirmButton = {
-            if (newName.isNotBlank()) {
-                TextButton(onClick = {
-                    onCreateAndAdd(newName)
-                    onDismiss()
-                }) { Text("Create & Add", color = RpTomato, fontWeight = FontWeight.ExtraBold) }
+
+            Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
+                CookbookActionButton("Done", RpInk, Color.White, onDismiss, Modifier.fillMaxWidth())
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Done", fontWeight = FontWeight.Bold) }
         }
-    )
+    }
 }
 
 /** Modal dialog to create a new Cookbook with an optional initial selection of saved recipes. */
@@ -775,7 +875,7 @@ private fun CookbookDetailModal(
                             modifier = Modifier.weight(1f)
                         )
                         Spacer(Modifier.width(8.dp))
-                        LucideIcon(if (inCookbook) LucideKind.Check else LucideKind.Plus, if (inCookbook) RpGreen else RpTomato, 18.dp)
+                        LucideIcon(if (inCookbook) LucideKind.Check else LucideKind.Plus, if (inCookbook) RpInk else RpTomato, 18.dp)
                     }
                 }
             }

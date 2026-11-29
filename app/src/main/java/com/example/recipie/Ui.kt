@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -407,50 +409,160 @@ internal fun minutesColor(minutes: Int?): Color = when {
 /** Opens the "how it works" tutorial from any header. Provided once in RecipeApp. */
 internal val LocalOpenTutorial = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> { {} }
 
+/** One hidden gesture: a coloured verb badge, where it works, and what it does. */
+private data class GestureTip(val verb: String, val badge: Color, val where: String, val what: String)
+
+@Composable
+private fun GestureRow(tip: GestureTip) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color.White)
+            .border(1.5.dp, RpInk, shape)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .width(70.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(tip.badge)
+                .border(1.5.dp, RpInk, RoundedCornerShape(12.dp))
+                .padding(vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                tip.verb,
+                color = if (tip.badge == RpTomato) Color.White else RpInk,
+                fontSize = 11.sp,
+                letterSpacing = 0.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(tip.where, color = RpInk, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.height(2.dp))
+            Text(tip.what, color = RpMuted, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+private fun GuideCard(title: String, color: Color, body: String) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color.White)
+            .border(1.5.dp, RpInk, shape)
+            .height(androidx.compose.foundation.layout.IntrinsicSize.Min)
+    ) {
+        Box(Modifier.width(10.dp).fillMaxHeight().background(color))
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Text(title, color = RpInk, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.height(3.dp))
+            Text(body, color = RpMuted, fontSize = 12.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+private fun GuideHeading(text: String, sub: String? = null) {
+    Column {
+        Text(text, color = RpInk, fontSize = 18.sp, letterSpacing = (-0.3).sp, fontWeight = FontWeight.ExtraBold)
+        if (sub != null) {
+            Spacer(Modifier.height(2.dp))
+            Text(sub, color = RpMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
 @Composable
 internal fun TutorialDialog(onDismiss: () -> Unit) {
-    val sections = listOf(
-        Triple("Home · your kitchen", RpMustard, "Tap an ingredient to switch it on or off. Tap Edit (or hold one) to select ingredients to delete, and hold then drag a chip to reorder them. The magnifier searches, the sliders icon selects or unselects everything."),
-        Triple("Home · preferences", RpMint, "Pick a cuisine, cooking difficulty, cooking time and tastes. Selected options turn green. Max ingredients limits how long each recipe's list is."),
-        Triple("Home · dietary restrictions", RpPeach, "Turn a restriction on (red) and recipes avoid it. Ingredients that conflict are marked and switched off."),
-        Triple("Find recipes", RpTomato, "Generates recipes from your switched-on ingredients. Cook a specific dish ignores your kitchen and writes a recipe for any dish you name."),
-        Triple("Recipe cards", RpMustard, "The coloured tile shows cooking time: mint is 15 min or less, mustard up to 30, peach longer. Tap a card for ingredients and steps. Green items you have, red items are missing, and you can add those to your Cart."),
-        Triple("Saved & cookbooks", RpMint, "Save recipes you like. Hold a saved recipe to add it to a cookbook, swipe it left to delete it. Open a cookbook to edit, share or delete it."),
-        Triple("Community", RpMustard, "Browse recipes and cookbooks shared by other cooks. Save the ones you like, and share your own from Saved. Use search, Filter and the sort switch to narrow things down."),
-        Triple("Cart", RpPeach, "Missing ingredients land here. Tick them off as you shop and clear what you've bought.")
+    val gestures = listOf(
+        GestureTip("HOLD", RpTomato, "Ingredient chip · Home", "Hold for a second to start selecting ingredients to delete."),
+        GestureTip("HOLD + DRAG", RpPeach, "Ingredient chip · Home", "In Edit mode, hold a chip then drag it to a new spot to reorder."),
+        GestureTip("HOLD", RpTomato, "Your own chip · Home", "Hold a cuisine, taste or dietary restriction you added to remove it."),
+        GestureTip("HOLD", RpTomato, "Recipe card · Saved", "Hold a saved recipe to add it to a cookbook (or remove it from one)."),
+        GestureTip("SWIPE ←", RpMint, "Recipe card · Saved", "Swipe a saved recipe left to reveal Delete. Swipe back to close."),
+        GestureTip("TAP", RpMustard, "Recipe card · anywhere", "Tap a card to open its ingredients and steps.")
     )
-    androidx.compose.material3.AlertDialog(
+    val guides = listOf(
+        Triple("Home · your kitchen", RpMustard, "Tap an ingredient to switch it on or off. The magnifier searches, and the sliders icon selects or unselects everything."),
+        Triple("Home · preferences", RpMint, "Choose cuisine, difficulty, cooking time and tastes. Max ingredients caps how long each recipe's list gets."),
+        Triple("Home · dietary restrictions", RpPeach, "Turn a restriction on and recipes avoid it. Conflicting ingredients are marked and switched off."),
+        Triple("Find recipes", RpTomato, "Cooks up recipes from your switched-on ingredients. \"Cook a specific dish\" ignores your kitchen and writes a recipe for any dish you name."),
+        Triple("Reading a recipe card", RpMustard, "The tile shows cooking time: mint is 15 min or less, yellow up to 30, peach longer. Green ingredients you have, red ones are missing and can go to your Cart."),
+        Triple("Saved & cookbooks", RpMint, "Keep recipes you like and group them into cookbooks. Open a cookbook to edit, share or delete it."),
+        Triple("Community", RpMustard, "Browse recipes and cookbooks from other cooks and save your favourites. Search, Filter and the sort switch narrow things down."),
+        Triple("Cart", RpPeach, "Missing ingredients land here. Tick them off as you shop, then clear what you've bought.")
+    )
+    val cardShape = RoundedCornerShape(28.dp)
+    androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
-        title = { Text("How recipie works", fontWeight = FontWeight.ExtraBold, color = RpInk) },
-        text = {
-            Column(
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            Modifier
+                .padding(horizontal = 16.dp, vertical = 24.dp)
+                .fillMaxWidth()
+                .heightIn(max = 680.dp)
+                .clip(cardShape)
+                .background(RpCream)
+                .border(2.dp, RpInk, cardShape)
+        ) {
+            // Header
+            Row(
                 Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .background(RpMustard)
+                    .padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 18.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                sections.forEach { (title, color, body) ->
-                    Column {
-                        val shape = RoundedCornerShape(12.dp)
-                        Box(
-                            Modifier
-                                .clip(shape)
-                                .background(color)
-                                .border(1.5.dp, RpInk, shape)
-                                .padding(horizontal = 10.dp, vertical = 3.dp)
-                        ) {
-                            Text(title, color = if (color == RpTomato) Color.White else RpInk, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text(body, color = RpInk, fontSize = 13.sp, lineHeight = 18.sp)
-                    }
+                val tile = RoundedCornerShape(16.dp)
+                Box(
+                    Modifier
+                        .size(46.dp)
+                        .clip(tile)
+                        .background(Color.White)
+                        .border(2.dp, RpInk, tile),
+                    contentAlignment = Alignment.Center
+                ) { LucideIcon(LucideKind.Info, RpInk, 24.dp) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("How recipie works", color = RpInk, fontSize = 22.sp, letterSpacing = (-0.5).sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Tips, shortcuts and hidden gestures", color = RpInk.copy(alpha = 0.75f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
+                IconPill(LucideKind.X, "Close", onDismiss)
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Got it", fontWeight = FontWeight.ExtraBold, color = RpGreen) }
+            // Body
+            Column(
+                Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GuideHeading("Hidden gestures", "Not every shortcut has a button. Try these.")
+                Spacer(Modifier.height(2.dp))
+                gestures.forEach { GestureRow(it) }
+                Spacer(Modifier.height(10.dp))
+                GuideHeading("Around the app")
+                Spacer(Modifier.height(2.dp))
+                guides.forEach { (title, color, body) -> GuideCard(title, color, body) }
+                Spacer(Modifier.height(6.dp))
+            }
+            // Footer
+            Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)) {
+                CookbookActionButton("Got it", RpInk, Color.White, onDismiss, Modifier.fillMaxWidth())
+            }
         }
-    )
+    }
 }
 
 /** Full-screen cookbook layout: coloured header (title, meta, actions) over a scrolling body. */

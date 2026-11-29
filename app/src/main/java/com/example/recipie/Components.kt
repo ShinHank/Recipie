@@ -65,19 +65,22 @@ internal fun CuisineChip(
     label: String,
     selected: Boolean,
     onSelect: () -> Unit,
-    onRemove: (() -> Unit)? = null
+    onRemove: (() -> Unit)? = null,
+    selectedColor: Color = RpGreen
 ) {
     val shape = RoundedCornerShape(22.dp)
+    // White text only reads on the default green; the pastel header colours need ink.
+    val onSelected = if (selectedColor == RpGreen) Color.White else RpInk
     Row(
         Modifier
             .clip(shape)
-            .background(if (selected) RpGreen else Color.Transparent)
+            .background(if (selected) selectedColor else Color.Transparent)
             .border(1.5.dp, if (selected) RpInk else RpMuted, shape),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             label,
-            color = if (selected) Color.White else RpInk,
+            color = if (selected) onSelected else RpInk,
             fontSize = 14.sp,
             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
             modifier = Modifier
@@ -96,7 +99,7 @@ internal fun CuisineChip(
                     .padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
-                RpIcon(RpIconKind.Close, if (selected) Color.White else RpMuted, 14.dp)
+                RpIcon(RpIconKind.Close, if (selected) onSelected else RpMuted, 14.dp)
             }
         }
     }
