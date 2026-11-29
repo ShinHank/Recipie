@@ -12,6 +12,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -58,6 +64,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RecipeApp() {
     val context = LocalContext.current
@@ -152,6 +159,30 @@ fun RecipeApp() {
         }
     }
 
+    /** Bottom-tab navigation: each tab sits directly on top of Home so Back always returns Home. */
+    fun openTab(tab: NavTab) {
+        val target = when (tab) {
+            NavTab.Home -> Screen.Home
+            NavTab.Community -> Screen.Community
+            NavTab.Saved -> Screen.Saved
+            NavTab.Cart -> Screen.Cart
+        }
+        if (screenStack.last() == target) return
+        when (screenStack.last()) {
+            Screen.Results -> { job?.cancel(); isLoading = false }
+            Screen.Community -> { communityJob?.cancel(); communityLoading = false }
+            else -> Unit
+        }
+        screenStack = if (target == Screen.Home) listOf(Screen.Home) else listOf(Screen.Home, target)
+        if (target == Screen.Community) loadCommunity()
+    }
+
+    fun openAccount() {
+        authError = null
+        authInfo = null
+        navigateTo(Screen.Account)
+    }
+
     fun publish(recipe: Recipe, name: String) {
         scope.launch {
             try {
@@ -193,6 +224,20 @@ fun RecipeApp() {
                 store.saveShared(sharedMap)
                 community = community.filterNot { it.id == id }
                 toast("Removed from the community")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast(CommunityRepo.message(e))
+            }
+        }
+    }
+
+    fun unshareCookbookById(id: String) {
+        scope.launch {
+            try {
+                CommunityRepo.unpublishCookbook(id)
+                sharedCookbooks = sharedCookbooks.filterNot { it.id == id }
+                toast("Cookbook removed from the community")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -262,6 +307,11 @@ fun RecipeApp() {
     }
 
     fun importSharedCookbook(sharedCb: SharedCookbook) {
+        val keys = sharedCb.recipes.map { it.key }.toSet()
+        if (cookbooks.any { it.name == sharedCb.name && it.recipeKeys.toSet() == keys }) {
+            toast("You already saved \"${sharedCb.name}\"")
+            return
+        }
         var newSaved = saved
         sharedCb.recipes.forEach { r ->
             if (newSaved.none { it.key == r.key }) {
@@ -808,12 +858,19 @@ fun RecipeApp() {
         )
     }
 
-    Box(
+    val showNav = screen in listOf(Screen.Home, Screen.Community, Screen.Saved, Screen.Cart) && !WindowInsets.isImeVisible
+    Column(
         Modifier
             .fillMaxSize()
             .background(RpCream)
             .imePadding()
     ) {
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .then(if (showNav) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)
+        ) {
         when (screen) {
             Screen.Cart -> CartScreen(
                 cart = cart,
@@ -821,6 +878,9 @@ fun RecipeApp() {
                 onRemoveItem = { removeCartItem(it) },
                 onClearBought = { clearBoughtCartItems() },
                 onAddItem = { name -> updateCart(cart + CartItem(name = name, bought = false, recipeTitle = "Custom")) },
+                signedIn = accountEmail != null,
+                accountName = accountName,
+                onOpenAccount = { openAccount() },
                 onBack = { popBack() }
             )
             Screen.Results -> ResultsScreen(
@@ -853,6 +913,9 @@ fun RecipeApp() {
                 onDeleteCookbook = { deleteCookbook(it) },
                 onShareCookbook = { shareCookbook(it) },
                 onToggleRecipeInCookbook = { cbId, key -> toggleRecipeInCookbook(cbId, key) },
+                signedIn = accountEmail != null,
+                accountName = accountName,
+                onOpenAccount = { openAccount() },
                 onBack = { popBack() }
             )
             Screen.Account -> AccountScreen(
@@ -871,6 +934,7 @@ fun RecipeApp() {
             Screen.Community -> CommunityScreen(
                 items = community,
                 sharedCookbooks = sharedCookbooks,
+                cookbooks = cookbooks,
                 myUid = myUid,
                 saved = saved,
                 pantry = active,
@@ -880,16 +944,13 @@ fun RecipeApp() {
                 onSort = { communitySort = it; loadCommunity(it) },
                 onRefresh = { loadCommunity() },
                 signedIn = accountEmail != null,
-                onAccount = {
-                    authError = null
-                    authInfo = null
-                    navigateTo(Screen.Account)
-                },
+                accountName = accountName,
+                onAccount = { openAccount() },
                 onSave = { saveFromCommunity(it) },
                 onSaveCookbook = { importSharedCookbook(it) },
                 onAddToCart = { addToCart(it) },
                 onUnshare = { unshareById(it.id) },
-                onUnshareCookbook = { unshareById(it.id) },
+                onUnshareCookbook = { unshareCookbookById(it.id) },
                 onBack = { popBack() }
             )
             Screen.Home -> HomeScreen(
@@ -939,6 +1000,22 @@ fun RecipeApp() {
                 onFind = { generate() },
                 onCookDish = { cookDish(it) },
                 onWeb = { searchWeb() }
+            )
+        }
+        }
+        if (showNav) {
+            BottomNavBar(
+                selected = when (screen) {
+                    Screen.Community -> NavTab.Community
+                    Screen.Saved -> NavTab.Saved
+                    Screen.Cart -> NavTab.Cart
+                    else -> NavTab.Home
+                },
+                badges = mapOf(
+                    NavTab.Saved to saved.size,
+                    NavTab.Cart to cart.count { !it.bought }
+                ),
+                onSelect = { openTab(it) }
             )
         }
     }

@@ -64,6 +64,9 @@ internal fun SavedScreen(
     onDeleteCookbook: (String) -> Unit = {},
     onShareCookbook: (Cookbook) -> Unit = {},
     onToggleRecipeInCookbook: (String, String) -> Unit = { _, _ -> },
+    signedIn: Boolean = false,
+    accountName: String? = null,
+    onOpenAccount: () -> Unit = {},
     onBack: () -> Unit
 ) {
     var editing by remember { mutableStateOf<Recipe?>(null) }
@@ -83,6 +86,9 @@ internal fun SavedScreen(
             onDeleteCookbook = onDeleteCookbook,
             onShareCookbook = onShareCookbook,
             onToggleRecipeInCookbook = onToggleRecipeInCookbook,
+            signedIn = signedIn,
+            accountName = accountName,
+            onOpenAccount = onOpenAccount,
             onBack = onBack
         )
         editing?.let { original ->
@@ -115,6 +121,9 @@ private fun SavedList(
     onDeleteCookbook: (String) -> Unit,
     onShareCookbook: (Cookbook) -> Unit,
     onToggleRecipeInCookbook: (String, String) -> Unit,
+    signedIn: Boolean,
+    accountName: String?,
+    onOpenAccount: () -> Unit,
     onBack: () -> Unit
 ) {
     val tileColors = listOf(RpMustard, RpMint, RpPeach)
@@ -219,21 +228,21 @@ private fun SavedList(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp)
     ) {
-        ScreenHeader(onBack = onBack)
-        Spacer(Modifier.height(22.dp))
-        Text(
-            "Saved recipes",
-            color = RpInk,
-            fontSize = 38.sp,
-            lineHeight = 38.sp,
-            letterSpacing = (-1.5).sp,
-            fontWeight = FontWeight.ExtraBold
+        TabHero(
+            title = "Saved",
+            subtitle = "Your recipes and cookbooks, all in one place.",
+            color = RpMint,
+            icon = LucideKind.Bookmark,
+            signedIn = signedIn,
+            accountName = accountName,
+            onProfile = onOpenAccount,
+            stats = listOf(
+                "${saved.size} ${if (saved.size == 1) "recipe" else "recipes"}",
+                "${cookbooks.size} ${if (cookbooks.size == 1) "cookbook" else "cookbooks"}"
+            )
         )
-        Spacer(Modifier.height(6.dp))
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 24.dp)) {
 
         // Main Tab Switcher: Recipes vs Cookbooks
         Row(
@@ -294,13 +303,16 @@ private fun SavedList(
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        if (activeCount > 0) "Filter · $activeCount" else "Filter",
-                        color = RpInk,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LucideIcon(LucideKind.SlidersHorizontal, RpInk, 18.dp)
+                        Text(
+                            if (activeCount > 0) "$activeCount" else "Filter",
+                            color = RpInk,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
@@ -424,12 +436,10 @@ private fun SavedList(
                         .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        "+ Cookbook",
-                        color = RpInk,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LucideIcon(LucideKind.Plus, RpInk, 16.dp)
+                        Text("Cookbook", color = RpInk, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                    }
                 }
             }
 
@@ -437,7 +447,7 @@ private fun SavedList(
 
             if (filteredCookbooks.isEmpty()) {
                 Text(
-                    if (cookbooks.isEmpty()) "No cookbooks created yet. Tap \"+ Cookbook\" above to group your recipes into custom collections."
+                    if (cookbooks.isEmpty()) "No cookbooks created yet. Tap \"Cookbook\" above to group your recipes into custom collections."
                     else "No cookbooks match \"$q\".",
                     color = RpMuted,
                     fontSize = 14.sp,
@@ -465,7 +475,7 @@ private fun SavedList(
                                     .background(tileColors[index % tileColors.size]),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("📖", fontSize = 24.sp)
+                                LucideIcon(LucideKind.BookOpen, RpInk, 26.dp)
                             }
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f)) {
@@ -516,12 +526,16 @@ private fun SavedList(
                                     .clickable { selectedCookbookId = cb.id }
                                     .padding(horizontal = 14.dp, vertical = 6.dp)
                             ) {
-                                Text("Open 📖", color = RpInk, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("Open", color = RpInk, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                    LucideIcon(LucideKind.BookOpen, RpInk, 14.dp)
+                                }
                             }
                         }
                     }
                 }
             }
+        }
         }
     }
 }
@@ -563,12 +577,15 @@ private fun AddToCookbookModal(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(cb.name, color = RpInk, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                            Text(
-                                if (inCookbook) "Added ✓" else "+ Add",
-                                color = RpInk,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    if (inCookbook) "Added" else "Add",
+                                    color = RpInk,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                LucideIcon(if (inCookbook) LucideKind.Check else LucideKind.Plus, RpInk, 14.dp)
+                            }
                         }
                     }
                 }
@@ -642,12 +659,7 @@ private fun CreateCookbookModal(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(r.title, color = RpInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            Text(
-                                if (selected) "✓" else "+",
-                                color = RpInk,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
+                            LucideIcon(if (selected) LucideKind.Check else LucideKind.Plus, RpInk, 16.dp)
                         }
                     }
                 }
@@ -788,12 +800,19 @@ private fun CookbookDetailModal(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(r.title, color = RpInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                Text(
-                                    if (inCookbook) "In Cookbook ✓" else "+ Add",
-                                    color = if (inCookbook) RpInk else RpTomato,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        if (inCookbook) "In Cookbook" else "Add",
+                                        color = if (inCookbook) RpInk else RpTomato,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    LucideIcon(
+                                        if (inCookbook) LucideKind.Check else LucideKind.Plus,
+                                        if (inCookbook) RpInk else RpTomato,
+                                        14.dp
+                                    )
+                                }
                             }
                         }
                     }
