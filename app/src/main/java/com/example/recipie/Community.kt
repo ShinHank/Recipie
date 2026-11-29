@@ -17,6 +17,8 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.firestore
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.UUID
 import kotlin.coroutines.resume
@@ -174,6 +176,61 @@ object CommunityRepo {
     /** +1 to the public "saves" counter. Rules only allow exactly this change from non-owners. */
     suspend fun registerSave(id: String) {
         db.collection(COLLECTION).document(id).update("saves", FieldValue.increment(1)).await()
+    }
+
+    /** Publishes a cookbook with its recipes to the community. */
+    suspend fun publishCookbook(cookbook: Cookbook, recipes: List<Recipe>, authorName: String): String {
+        val uid = uid()
+        val id = UUID.nameUUIDFromBytes("$uid|cb|${cookbook.id}".toByteArray()).toString()
+        val recipesJson = JSONArray()
+        recipes.forEach { recipesJson.put(it.toJson()) }
+        val data = hashMapOf<String, Any?>(
+            "name" to cookbook.name.trim().take(100),
+            "description" to cookbook.description.trim().take(300),
+            "recipes" to recipesJson.toString(),
+            "authorId" to uid,
+            "authorName" to authorName.trim().take(30),
+            "createdAt" to FieldValue.serverTimestamp(),
+            "saves" to 0L
+        )
+        db.collection("shared_cookbooks").document(id).set(data).await()
+        return id
+    }
+
+    suspend fun unpublishCookbook(id: String) {
+        db.collection("shared_cookbooks").document(id).delete().await()
+    }
+
+    suspend fun fetchCookbooks(sort: Sort): List<SharedCookbook> {
+        val field = if (sort == Sort.NEWEST) "createdAt" else "saves"
+        val snap = db.collection("shared_cookbooks")
+            .orderBy(field, Query.Direction.DESCENDING)
+            .limit(FETCH_LIMIT)
+            .get().await()
+        return snap.documents.mapNotNull { parseCookbook(it) }
+    }
+
+    private fun parseCookbook(d: DocumentSnapshot): SharedCookbook? {
+        val name = d.getString("name") ?: return null
+        val rawRecipes = d.getString("recipes") ?: "[]"
+        val recipeArr = runCatching { JSONArray(rawRecipes) }.getOrDefault(JSONArray())
+        val recipes = (0 until recipeArr.length()).mapNotNull {
+            runCatching { Recipe.fromJson(recipeArr.getJSONObject(it)) }.getOrNull()
+        }
+        return SharedCookbook(
+            id = d.id,
+            name = name,
+            description = d.getString("description").orEmpty(),
+            recipes = recipes,
+            authorId = d.getString("authorId").orEmpty(),
+            authorName = d.getString("authorName")?.ifBlank { null } ?: "Anonymous cook",
+            createdAt = d.getTimestamp("createdAt")?.toDate()?.time ?: 0L,
+            saves = d.getLong("saves") ?: 0L
+        )
+    }
+
+    suspend fun registerCookbookSave(id: String) {
+        db.collection("shared_cookbooks").document(id).update("saves", FieldValue.increment(1)).await()
     }
 
     /** Short message for the UI. */

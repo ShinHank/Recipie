@@ -3,6 +3,7 @@ package com.example.recipie
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import java.util.UUID
 
 val BASE_CUISINES = listOf(
     "Any", "Chinese", "Japanese", "Italian", "Korean", "Thai",
@@ -38,6 +39,48 @@ val RECIPE_ANGLES = listOf(
 
 /** An ingredient in the permanent pantry. [on] = currently switched on for recipe generation. */
 data class PantryItem(val name: String, val on: Boolean = true)
+
+/** A user-created cookbook (playlist of recipes). */
+data class Cookbook(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val description: String = "",
+    val recipeKeys: List<String> = emptyList(),
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("name", name)
+        put("description", description)
+        put("recipeKeys", JSONArray(recipeKeys))
+        put("createdAt", createdAt)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): Cookbook {
+            val arr = o.optJSONArray("recipeKeys") ?: JSONArray()
+            return Cookbook(
+                id = o.optString("id", UUID.randomUUID().toString()),
+                name = o.optString("name", "Untitled Cookbook"),
+                description = o.optString("description", ""),
+                recipeKeys = (0 until arr.length()).map { arr.getString(it) },
+                createdAt = o.optLong("createdAt", System.currentTimeMillis())
+            )
+        }
+    }
+}
+
+/** A cookbook shared to the community feed. */
+data class SharedCookbook(
+    val id: String,
+    val name: String,
+    val description: String,
+    val recipes: List<Recipe>,
+    val authorId: String,
+    val authorName: String,
+    val createdAt: Long,
+    val saves: Long
+)
 
 data class Recipe(
     val title: String,

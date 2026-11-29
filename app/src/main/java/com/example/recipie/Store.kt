@@ -152,4 +152,15 @@ class Store(context: Context) {
         }
         prefs.edit().putString("cart_items", arr.toString()).apply()
     }
+
+    fun loadCookbooks(): List<Cookbook> = runCatching {
+        val arr = JSONArray(prefs.getString("cookbooks", "[]"))
+        (0 until arr.length()).map { Cookbook.fromJson(arr.getJSONObject(it)) }
+    }.getOrDefault(emptyList())
+
+    fun saveCookbooks(list: List<Cookbook>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(it.toJson()) }
+        prefs.edit().putString("cookbooks", arr.toString()).apply()
+    }
 }

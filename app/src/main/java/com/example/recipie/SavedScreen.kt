@@ -1,55 +1,57 @@
 package com.example.recipie
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.offset
-import androidx.compose.runtime.key
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
-import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 
 @Composable
 internal fun SavedScreen(
     saved: List<Recipe>,
+    cookbooks: List<Cookbook> = emptyList(),
     activeKitchen: List<String>,
     onAddToCart: (Recipe) -> Unit,
     sharedKeys: Set<String>,
@@ -57,11 +59,32 @@ internal fun SavedScreen(
     onUnshare: (Recipe) -> Unit,
     onDelete: (Recipe) -> Unit,
     onEdit: (Recipe, Recipe) -> Unit,
+    onCreateCookbook: (String, String, List<String>) -> Unit = { _, _, _ -> },
+    onUpdateCookbook: (Cookbook) -> Unit = {},
+    onDeleteCookbook: (String) -> Unit = {},
+    onShareCookbook: (Cookbook) -> Unit = {},
+    onToggleRecipeInCookbook: (String, String) -> Unit = { _, _ -> },
     onBack: () -> Unit
 ) {
     var editing by remember { mutableStateOf<Recipe?>(null) }
     Box(Modifier.fillMaxSize()) {
-        SavedList(saved, activeKitchen, onAddToCart, sharedKeys, onShare, onUnshare, onDelete, { editing = it }, onBack)
+        SavedList(
+            saved = saved,
+            cookbooks = cookbooks,
+            activeKitchen = activeKitchen,
+            onAddToCart = onAddToCart,
+            sharedKeys = sharedKeys,
+            onShare = onShare,
+            onUnshare = onUnshare,
+            onDelete = onDelete,
+            onEditRequest = { editing = it },
+            onCreateCookbook = onCreateCookbook,
+            onUpdateCookbook = onUpdateCookbook,
+            onDeleteCookbook = onDeleteCookbook,
+            onShareCookbook = onShareCookbook,
+            onToggleRecipeInCookbook = onToggleRecipeInCookbook,
+            onBack = onBack
+        )
         editing?.let { original ->
             RecipeEditor(
                 recipe = original,
@@ -79,6 +102,7 @@ internal fun SavedScreen(
 @Composable
 private fun SavedList(
     saved: List<Recipe>,
+    cookbooks: List<Cookbook>,
     activeKitchen: List<String>,
     onAddToCart: (Recipe) -> Unit,
     sharedKeys: Set<String>,
@@ -86,9 +110,15 @@ private fun SavedList(
     onUnshare: (Recipe) -> Unit,
     onDelete: (Recipe) -> Unit,
     onEditRequest: (Recipe) -> Unit,
+    onCreateCookbook: (String, String, List<String>) -> Unit,
+    onUpdateCookbook: (Cookbook) -> Unit,
+    onDeleteCookbook: (String) -> Unit,
+    onShareCookbook: (Cookbook) -> Unit,
+    onToggleRecipeInCookbook: (String, String) -> Unit,
     onBack: () -> Unit
 ) {
     val tileColors = listOf(RpMustard, RpMint, RpPeach)
+    var activeTab by remember { mutableStateOf(0) } // 0 = Recipes, 1 = Cookbooks
     var query by remember { mutableStateOf("") }
     var cuisineFilter by remember { mutableStateOf<String?>(null) }
     var difficultyFilter by remember { mutableStateOf<String?>(null) }
@@ -96,6 +126,11 @@ private fun SavedList(
     var readyOnly by remember { mutableStateOf(false) }
     var showFilters by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Recipe?>(null) }
+
+    // Cookbook dialog states
+    var showCreateCookbookDialog by remember { mutableStateOf(false) }
+    var targetRecipeForCookbook by remember { mutableStateOf<Recipe?>(null) }
+    var selectedCookbookId by remember { mutableStateOf<String?>(null) }
 
     pendingDelete?.let { target ->
         AlertDialog(
@@ -112,13 +147,58 @@ private fun SavedList(
         )
     }
 
+    // Modal dialog to add a specific recipe to any Cookbook
+    targetRecipeForCookbook?.let { recipe ->
+        AddToCookbookModal(
+            recipe = recipe,
+            cookbooks = cookbooks,
+            onToggleCookbook = { cb -> onToggleRecipeInCookbook(cb.id, recipe.key) },
+            onCreateAndAdd = { name ->
+                onCreateCookbook(name, "", listOf(recipe.key))
+            },
+            onDismiss = { targetRecipeForCookbook = null }
+        )
+    }
+
+    // Modal dialog to create a new Cookbook
+    if (showCreateCookbookDialog) {
+        CreateCookbookModal(
+            savedRecipes = saved,
+            onCreate = { name, desc, selectedKeys ->
+                onCreateCookbook(name, desc, selectedKeys)
+                showCreateCookbookDialog = false
+            },
+            onDismiss = { showCreateCookbookDialog = false }
+        )
+    }
+
+    // Modal view to view a Cookbook in detail
+    cookbooks.firstOrNull { it.id == selectedCookbookId }?.let { activeCb ->
+        val cbRecipes = saved.filter { it.key in activeCb.recipeKeys }
+        CookbookDetailModal(
+            cookbook = activeCb,
+            recipes = cbRecipes,
+            allSavedRecipes = saved,
+            activeKitchen = activeKitchen,
+            sharedKeys = sharedKeys,
+            tileColors = tileColors,
+            onAddToCart = onAddToCart,
+            onShareCookbook = { onShareCookbook(activeCb) },
+            onDeleteCookbook = {
+                onDeleteCookbook(activeCb.id)
+                selectedCookbookId = null
+            },
+            onToggleRecipeInCookbook = { key -> onToggleRecipeInCookbook(activeCb.id, key) },
+            onDismiss = { selectedCookbookId = null }
+        )
+    }
+
     val cuisinesPresent = saved.map { it.cuisine }.filter { it != "Any" }.distinct()
-    // If the filtered cuisine's last recipe was deleted, fall back to showing everything.
     val activeFilter = cuisineFilter?.takeIf { it in cuisinesPresent }
     val difficultiesPresent = listOf("Easy", "Medium", "Hard").filter { d -> saved.any { it.difficulty.equals(d, true) } }
     val activeCount = listOf(activeFilter != null, difficultyFilter != null, timeFilter != null, readyOnly).count { it }
     val q = query.trim()
-    val filtered = saved.filter { r ->
+    val filteredRecipes = saved.filter { r ->
         (activeFilter == null || r.cuisine == activeFilter) &&
                 (difficultyFilter == null || r.difficulty.equals(difficultyFilter, true)) &&
                 (timeFilter == null || (minutesOf(r.time) ?: Int.MAX_VALUE) <= timeFilter!!) &&
@@ -127,6 +207,12 @@ private fun SavedList(
                         r.title.contains(q, ignoreCase = true) ||
                         r.cuisine.contains(q, ignoreCase = true) ||
                         r.ingredients.any { it.contains(q, ignoreCase = true) })
+    }
+
+    val filteredCookbooks = cookbooks.filter { cb ->
+        q.isEmpty() ||
+                cb.name.contains(q, ignoreCase = true) ||
+                cb.description.contains(q, ignoreCase = true)
     }
 
     Column(
@@ -148,134 +234,578 @@ private fun SavedList(
             fontWeight = FontWeight.ExtraBold
         )
         Spacer(Modifier.height(6.dp))
-        Text(
-            if (filtered.size != saved.size) "${filtered.size} of ${saved.size} recipes" else "${saved.size} ${if (saved.size == 1) "recipe" else "recipes"}",
-            color = RpMuted,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium
-        )
-        Spacer(Modifier.height(16.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                SearchField(query, { query = it }, "Search saved recipes")
-            }
-            Spacer(Modifier.width(8.dp))
-            val fShape = RoundedCornerShape(18.dp)
+
+        // Main Tab Switcher: Recipes vs Cookbooks
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val tabShape = RoundedCornerShape(20.dp)
             Box(
                 Modifier
-                    .height(50.dp)
-                    .clip(fShape)
-                    .background(if (showFilters || activeCount > 0) RpMustard else Color.White)
-                    .border(2.dp, RpInk, fShape)
-                    .clickable { showFilters = !showFilters }
-                    .padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center
+                    .clip(tabShape)
+                    .background(if (activeTab == 0) RpInk else Color.White)
+                    .border(1.5.dp, RpInk, tabShape)
+                    .clickable { activeTab = 0 }
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Text(
-                    if (activeCount > 0) "Filter · $activeCount" else "Filter",
+                    "Recipes (${saved.size})",
+                    color = if (activeTab == 0) Color.White else RpInk,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+            Box(
+                Modifier
+                    .clip(tabShape)
+                    .background(if (activeTab == 1) RpMustard else Color.White)
+                    .border(1.5.dp, RpInk, tabShape)
+                    .clickable { activeTab = 1 }
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    "Cookbooks (${cookbooks.size})",
                     color = RpInk,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold
                 )
             }
         }
-        if (showFilters) {
-            Spacer(Modifier.height(16.dp))
-            if (cuisinesPresent.isNotEmpty()) {
-                SectionLabel("CUISINE")
+
+        Spacer(Modifier.height(16.dp))
+
+        if (activeTab == 0) {
+            // ---- RECIPES TAB
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    SearchField(query, { query = it }, "Search saved recipes")
+                }
+                Spacer(Modifier.width(8.dp))
+                val fShape = RoundedCornerShape(18.dp)
+                Box(
+                    Modifier
+                        .height(50.dp)
+                        .clip(fShape)
+                        .background(if (showFilters || activeCount > 0) RpMustard else Color.White)
+                        .border(2.dp, RpInk, fShape)
+                        .clickable { showFilters = !showFilters }
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        if (activeCount > 0) "Filter · $activeCount" else "Filter",
+                        color = RpInk,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            if (showFilters) {
+                Spacer(Modifier.height(16.dp))
+                if (cuisinesPresent.isNotEmpty()) {
+                    SectionLabel("CUISINE")
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CuisineChip("All", activeFilter == null, { cuisineFilter = null })
+                        cuisinesPresent.forEach { c ->
+                            CuisineChip(c, activeFilter == c, { cuisineFilter = if (activeFilter == c) null else c })
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+                if (difficultiesPresent.isNotEmpty()) {
+                    SectionLabel("DIFFICULTY")
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CuisineChip("Any", difficultyFilter == null, { difficultyFilter = null })
+                        difficultiesPresent.forEach { d ->
+                            CuisineChip(d, difficultyFilter == d, { difficultyFilter = if (difficultyFilter == d) null else d })
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+                SectionLabel("TIME")
                 Spacer(Modifier.height(8.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    CuisineChip("All", activeFilter == null, { cuisineFilter = null })
-                    cuisinesPresent.forEach { c ->
-                        CuisineChip(c, activeFilter == c, { cuisineFilter = if (activeFilter == c) null else c })
+                    CuisineChip("Any", timeFilter == null, { timeFilter = null })
+                    listOf(15, 30, 60).forEach { m ->
+                        CuisineChip("≤ $m min", timeFilter == m, { timeFilter = if (timeFilter == m) null else m })
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-            }
-            if (difficultiesPresent.isNotEmpty()) {
-                SectionLabel("DIFFICULTY")
+                SectionLabel("KITCHEN")
                 Spacer(Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CuisineChip("Any", difficultyFilter == null, { difficultyFilter = null })
-                    difficultiesPresent.forEach { d ->
-                        CuisineChip(d, difficultyFilter == d, { difficultyFilter = if (difficultyFilter == d) null else d })
-                    }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CuisineChip("Can make now", readyOnly, { readyOnly = !readyOnly })
                 }
-                Spacer(Modifier.height(16.dp))
-            }
-            SectionLabel("TIME")
-            Spacer(Modifier.height(8.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                CuisineChip("Any", timeFilter == null, { timeFilter = null })
-                listOf(15, 30, 60).forEach { m ->
-                    CuisineChip("≤ $m min", timeFilter == m, { timeFilter = if (timeFilter == m) null else m })
+                if (activeCount > 0) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Clear filters",
+                        color = RpTomato,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .clickable {
+                                cuisineFilter = null; difficultyFilter = null; timeFilter = null; readyOnly = false
+                            }
+                            .padding(vertical = 6.dp)
+                    )
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            SectionLabel("KITCHEN")
+
             Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CuisineChip("Can make now", readyOnly, { readyOnly = !readyOnly })
-            }
-            if (activeCount > 0) {
+            if (filteredRecipes.isEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "Clear filters",
-                    color = RpTomato,
+                    if (saved.isEmpty()) "Nothing saved yet."
+                    else "No saved recipes match.",
+                    color = RpMuted,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier
-                        .clickable {
-                            cuisineFilter = null; difficultyFilter = null; timeFilter = null; readyOnly = false
-                        }
-                        .padding(vertical = 6.dp)
+                    fontWeight = FontWeight.Medium
                 )
             }
-        }
-        Spacer(Modifier.height(4.dp))
-        if (filtered.isEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            Text(
-                if (saved.isEmpty()) "Nothing saved yet."
-                else "No saved recipes match.",
-                color = RpMuted,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
-        filtered.forEachIndexed { index, recipe ->
-            key(recipe.key) {
-                SwipeToDelete(onDelete = { pendingDelete = recipe }) { mod ->
-                    RecipeCard(
-                        recipe = recipe,
-                        userIngredients = activeKitchen,
-                        matched = matchCount(recipe, activeKitchen),
-                        total = recipe.ingredients.size,
-                        featured = false,
-                        tileColor = tileColors[index % tileColors.size],
-                        actionLabel = "Edit",
-                        actionFilled = false,
-                        onAction = { onEditRequest(recipe) },
-                        onAddToCart = { onAddToCart(recipe) },
-                        secondaryLabel = if (recipe.key in sharedKeys) "Unshare" else "Share",
-                        onSecondary = { if (recipe.key in sharedKeys) onUnshare(recipe) else onShare(recipe) },
-                        byline = if (recipe.key in sharedKeys) "Shared with the community" else null,
-                        modifier = mod
+
+            filteredRecipes.forEachIndexed { index, recipe ->
+                key(recipe.key) {
+                    SwipeToDelete(onDelete = { pendingDelete = recipe }) { mod ->
+                        RecipeCard(
+                            recipe = recipe,
+                            userIngredients = activeKitchen,
+                            matched = matchCount(recipe, activeKitchen),
+                            total = recipe.ingredients.size,
+                            featured = false,
+                            tileColor = tileColors[index % tileColors.size],
+                            actionLabel = "Edit",
+                            actionFilled = false,
+                            onAction = { onEditRequest(recipe) },
+                            onAddToCart = { onAddToCart(recipe) },
+                            onAddToCookbook = { targetRecipeForCookbook = recipe },
+                            secondaryLabel = if (recipe.key in sharedKeys) "Unshare" else "Share",
+                            onSecondary = { if (recipe.key in sharedKeys) onUnshare(recipe) else onShare(recipe) },
+                            byline = if (recipe.key in sharedKeys) "Shared with community" else null,
+                            modifier = mod
+                        )
+                    }
+                }
+            }
+        } else {
+            // ---- COOKBOOKS TAB (Playlist view)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.weight(1f)) {
+                    SearchField(query, { query = it }, "Search cookbooks")
+                }
+                Spacer(Modifier.width(8.dp))
+                val btnShape = RoundedCornerShape(18.dp)
+                Box(
+                    Modifier
+                        .height(50.dp)
+                        .clip(btnShape)
+                        .background(RpMustard)
+                        .border(2.dp, RpInk, btnShape)
+                        .clickable { showCreateCookbookDialog = true }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "+ Cookbook",
+                        color = RpInk,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold
                     )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            if (filteredCookbooks.isEmpty()) {
+                Text(
+                    if (cookbooks.isEmpty()) "No cookbooks created yet. Tap \"+ Cookbook\" above to group your recipes into custom collections."
+                    else "No cookbooks match \"$q\".",
+                    color = RpMuted,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            } else {
+                filteredCookbooks.forEachIndexed { index, cb ->
+                    val cbRecipesCount = cb.recipeKeys.count { k -> saved.any { it.key == k } }
+                    val cardShape = RoundedCornerShape(22.dp)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
+                            .clip(cardShape)
+                            .background(Color.White)
+                            .border(2.dp, RpInk, cardShape)
+                            .clickable { selectedCookbookId = cb.id }
+                            .padding(18.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(tileColors[index % tileColors.size]),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("📖", fontSize = 24.sp)
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    cb.name,
+                                    color = RpInk,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                if (cb.description.isNotBlank()) {
+                                    Text(
+                                        cb.description,
+                                        color = RpMuted,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                                Text(
+                                    "$cbRecipesCount ${if (cbRecipesCount == 1) "recipe" else "recipes"}",
+                                    color = RpTomato,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val pillShape = RoundedCornerShape(16.dp)
+                            Box(
+                                Modifier
+                                    .clip(pillShape)
+                                    .border(1.5.dp, RpInk, pillShape)
+                                    .clickable { onShareCookbook(cb) }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text("Share", color = RpInk, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                Modifier
+                                    .clip(pillShape)
+                                    .background(RpMustard)
+                                    .border(1.5.dp, RpInk, pillShape)
+                                    .clickable { selectedCookbookId = cb.id }
+                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                            ) {
+                                Text("Open 📖", color = RpInk, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+/** Modal dialog to add a specific recipe to any Cookbook. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddToCookbookModal(
+    recipe: Recipe,
+    cookbooks: List<Cookbook>,
+    onToggleCookbook: (Cookbook) -> Unit,
+    onCreateAndAdd: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var newName by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add to Cookbook", fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                Text("Select cookbooks for \"${recipe.title}\":", fontSize = 13.sp, color = RpMuted)
+                Spacer(Modifier.height(12.dp))
+                if (cookbooks.isEmpty()) {
+                    Text("No cookbooks yet. Create one below!", fontSize = 13.sp, color = RpMuted)
+                } else {
+                    cookbooks.forEach { cb ->
+                        val inCookbook = recipe.key in cb.recipeKeys
+                        val shape = RoundedCornerShape(16.dp)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                                .clip(shape)
+                                .background(if (inCookbook) RpMint else RpOff)
+                                .border(1.5.dp, if (inCookbook) RpInk else RpOffBorder, shape)
+                                .clickable { onToggleCookbook(cb) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(cb.name, color = RpInk, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(
+                                if (inCookbook) "Added ✓" else "+ Add",
+                                color = RpInk,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                Text("Create new cookbook:", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                SearchField(newName, { newName = it }, "New cookbook name")
+            }
+        },
+        confirmButton = {
+            if (newName.isNotBlank()) {
+                TextButton(onClick = {
+                    onCreateAndAdd(newName)
+                    onDismiss()
+                }) { Text("Create & Add", color = RpTomato, fontWeight = FontWeight.ExtraBold) }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Done", fontWeight = FontWeight.Bold) }
+        }
+    )
+}
+
+/** Modal dialog to create a new Cookbook with an optional initial selection of saved recipes. */
+@Composable
+private fun CreateCookbookModal(
+    savedRecipes: List<Recipe>,
+    onCreate: (name: String, desc: String, selectedKeys: List<String>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var desc by remember { mutableStateOf("") }
+    var selectedKeys by remember { mutableStateOf(setOf<String>()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Create Cookbook", fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text("Cookbook Name", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = RpMuted)
+                Spacer(Modifier.height(4.dp))
+                SearchField(name, { name = it }, "e.g. Sunday Dinners, Desserts")
+                Spacer(Modifier.height(12.dp))
+                Text("Description (optional)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = RpMuted)
+                Spacer(Modifier.height(4.dp))
+                SearchField(desc, { desc = it }, "e.g. Favorite recipes for family weekends")
+                Spacer(Modifier.height(16.dp))
+
+                if (savedRecipes.isNotEmpty()) {
+                    Text("Select Saved Recipes to include:", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    savedRecipes.forEach { r ->
+                        val selected = r.key in selectedKeys
+                        val shape = RoundedCornerShape(14.dp)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                                .clip(shape)
+                                .background(if (selected) RpMustard else RpOff)
+                                .border(1.5.dp, if (selected) RpInk else RpOffBorder, shape)
+                                .clickable {
+                                    selectedKeys = if (selected) selectedKeys - r.key else selectedKeys + r.key
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(r.title, color = RpInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (selected) "✓" else "+",
+                                color = RpInk,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = name.isNotBlank(),
+                onClick = { onCreate(name, desc, selectedKeys.toList()) }
+            ) { Text("Create", color = RpTomato, fontWeight = FontWeight.ExtraBold) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+/** Modal dialog to view and edit a single Cookbook in detail. */
+@Composable
+private fun CookbookDetailModal(
+    cookbook: Cookbook,
+    recipes: List<Recipe>,
+    allSavedRecipes: List<Recipe>,
+    activeKitchen: List<String>,
+    sharedKeys: Set<String>,
+    tileColors: List<Color>,
+    onAddToCart: (Recipe) -> Unit,
+    onShareCookbook: () -> Unit,
+    onDeleteCookbook: () -> Unit,
+    onToggleRecipeInCookbook: (recipeKey: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var showAddMore by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text(cookbook.name, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = RpInk)
+                if (cookbook.description.isNotBlank()) {
+                    Text(cookbook.description, fontSize = 13.sp, color = RpMuted, fontWeight = FontWeight.Medium)
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val pillShape = RoundedCornerShape(14.dp)
+                    Box(
+                        Modifier
+                            .clip(pillShape)
+                            .background(RpMustard)
+                            .border(1.5.dp, RpInk, pillShape)
+                            .clickable { onShareCookbook() }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text("Share to Community", color = RpInk, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Box(
+                        Modifier
+                            .clip(pillShape)
+                            .border(1.5.dp, RpTomato, pillShape)
+                            .clickable { onDeleteCookbook() }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text("Delete Cookbook", color = RpTomato, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+        },
+        text = {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                if (recipes.isEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("No recipes in this cookbook yet.", color = RpMuted, fontSize = 14.sp)
+                } else {
+                    recipes.forEachIndexed { index, recipe ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(Modifier.weight(1f)) {
+                                RecipeCard(
+                                    recipe = recipe,
+                                    userIngredients = activeKitchen,
+                                    matched = matchCount(recipe, activeKitchen),
+                                    total = recipe.ingredients.size,
+                                    featured = false,
+                                    tileColor = tileColors[index % tileColors.size],
+                                    actionLabel = "Remove",
+                                    actionFilled = false,
+                                    onAction = { onToggleRecipeInCookbook(recipe.key) },
+                                    onAddToCart = { onAddToCart(recipe) }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(RpInk)
+                        .clickable { showAddMore = !showAddMore },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        if (showAddMore) "Done Adding" else "+ Add Saved Recipes",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+
+                if (showAddMore) {
+                    Spacer(Modifier.height(12.dp))
+                    if (allSavedRecipes.isEmpty()) {
+                        Text("No saved recipes available.", fontSize = 13.sp, color = RpMuted)
+                    } else {
+                        allSavedRecipes.forEach { r ->
+                            val inCookbook = r.key in cookbook.recipeKeys
+                            val shape = RoundedCornerShape(14.dp)
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 6.dp)
+                                    .clip(shape)
+                                    .background(if (inCookbook) RpMint else RpOff)
+                                    .border(1.5.dp, if (inCookbook) RpInk else RpOffBorder, shape)
+                                    .clickable { onToggleRecipeInCookbook(r.key) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(r.title, color = RpInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (inCookbook) "In Cookbook ✓" else "+ Add",
+                                    color = if (inCookbook) RpInk else RpTomato,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", fontWeight = FontWeight.ExtraBold, color = RpInk)
+            }
+        }
+    )
 }
 
 /** Slide a row left to reveal a Delete button behind it. Slide back (or tap the row's area again) to close. */
@@ -288,7 +818,6 @@ private fun SwipeToDelete(onDelete: () -> Unit, content: @Composable (Modifier) 
         offsetPx = (offsetPx + delta).coerceIn(-revealPx, 0f)
     }
     Box(Modifier.fillMaxWidth()) {
-        // Delete button sits behind the card, level with it (the card has 12dp top padding).
         Box(
             Modifier
                 .matchParentSize()

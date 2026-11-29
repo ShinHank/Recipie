@@ -79,6 +79,7 @@ fun RecipeApp() {
     var customCuisines by remember { mutableStateOf(store.loadCustomCuisines()) }
     var maxIngredients by remember { mutableStateOf(store.loadMaxIngredients()) }
     var saved by remember { mutableStateOf(store.loadSavedRecipes()) }
+    var cookbooks by remember { mutableStateOf(store.loadCookbooks()) }
     var selectedTastes by remember { mutableStateOf(store.loadTastes()) }
     var customTastes by remember { mutableStateOf(store.loadCustomTastes()) }
     var difficulty by remember { mutableStateOf(store.loadDifficulty()) }
@@ -90,6 +91,7 @@ fun RecipeApp() {
 
     // ---- Community (Firestore)
     var community by remember { mutableStateOf<List<SharedRecipe>>(emptyList()) }
+    var sharedCookbooks by remember { mutableStateOf<List<SharedCookbook>>(emptyList()) }
     var communityLoading by remember { mutableStateOf(false) }
     var communityError by remember { mutableStateOf<String?>(null) }
     var communitySort by remember { mutableStateOf(CommunityRepo.Sort.NEWEST) }
@@ -139,6 +141,7 @@ fun RecipeApp() {
             try {
                 myUid = CommunityRepo.uid()
                 community = CommunityRepo.fetch(sort)
+                sharedCookbooks = CommunityRepo.fetchCookbooks(sort)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -196,6 +199,86 @@ fun RecipeApp() {
                 toast(CommunityRepo.message(e))
             }
         }
+    }
+
+    fun saveCookbooksState(list: List<Cookbook>) {
+        cookbooks = list
+        store.saveCookbooks(list)
+    }
+
+    fun createCookbook(name: String, description: String = "", initialRecipeKeys: List<String> = emptyList()) {
+        val newCb = Cookbook(
+            name = name.trim(),
+            description = description.trim(),
+            recipeKeys = initialRecipeKeys.distinct()
+        )
+        saveCookbooksState(listOf(newCb) + cookbooks)
+        toast("Created cookbook \"${newCb.name}\"")
+    }
+
+    fun updateCookbook(updated: Cookbook) {
+        saveCookbooksState(cookbooks.map { if (it.id == updated.id) updated else it })
+    }
+
+    fun deleteCookbook(id: String) {
+        saveCookbooksState(cookbooks.filterNot { it.id == id })
+        toast("Deleted cookbook")
+    }
+
+    fun toggleRecipeInCookbook(cookbookId: String, recipeKey: String) {
+        val target = cookbooks.firstOrNull { it.id == cookbookId } ?: return
+        val newKeys = if (recipeKey in target.recipeKeys) {
+            target.recipeKeys.filterNot { it == recipeKey }
+        } else {
+            target.recipeKeys + recipeKey
+        }
+        updateCookbook(target.copy(recipeKeys = newKeys))
+    }
+
+    fun shareCookbook(cookbook: Cookbook) {
+        if (accountEmail == null) {
+            toast("Sign in to share cookbooks")
+            authError = null
+            authInfo = null
+            navigateTo(Screen.Account)
+            return
+        }
+        val name = accountName ?: authorName.ifBlank { null } ?: accountEmail?.substringBefore('@') ?: "Cook"
+        val recipesInCookbook = saved.filter { it.key in cookbook.recipeKeys }
+        if (recipesInCookbook.isEmpty()) {
+            toast("Cookbook has no recipes to share")
+            return
+        }
+        scope.launch {
+            try {
+                CommunityRepo.publishCookbook(cookbook, recipesInCookbook, name)
+                toast("Shared cookbook \"${cookbook.name}\" with community!")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast(CommunityRepo.message(e))
+            }
+        }
+    }
+
+    fun importSharedCookbook(sharedCb: SharedCookbook) {
+        var newSaved = saved
+        sharedCb.recipes.forEach { r ->
+            if (newSaved.none { it.key == r.key }) {
+                newSaved = listOf(r) + newSaved
+            }
+        }
+        saved = newSaved
+        store.saveSavedRecipes(saved)
+
+        val cb = Cookbook(
+            name = sharedCb.name,
+            description = sharedCb.description,
+            recipeKeys = sharedCb.recipes.map { it.key }
+        )
+        saveCookbooksState(listOf(cb) + cookbooks)
+        scope.launch { runCatching { CommunityRepo.registerCookbookSave(sharedCb.id) } }
+        toast("Imported \"${sharedCb.name}\" to your cookbooks!")
     }
 
     fun setMaxIngredients(value: Int) {
@@ -757,6 +840,7 @@ fun RecipeApp() {
             )
             Screen.Saved -> SavedScreen(
                 saved = saved,
+                cookbooks = cookbooks,
                 activeKitchen = active,
                 onAddToCart = { addToCart(it) },
                 sharedKeys = sharedMap.keys,
@@ -764,6 +848,11 @@ fun RecipeApp() {
                 onUnshare = { r -> sharedMap[r.key]?.let { unshareById(it) } },
                 onDelete = { toggleSave(it) },
                 onEdit = { old, new -> editSaved(old, new) },
+                onCreateCookbook = { name, desc, keys -> createCookbook(name, desc, keys) },
+                onUpdateCookbook = { updateCookbook(it) },
+                onDeleteCookbook = { deleteCookbook(it) },
+                onShareCookbook = { shareCookbook(it) },
+                onToggleRecipeInCookbook = { cbId, key -> toggleRecipeInCookbook(cbId, key) },
                 onBack = { popBack() }
             )
             Screen.Account -> AccountScreen(
@@ -781,6 +870,7 @@ fun RecipeApp() {
             )
             Screen.Community -> CommunityScreen(
                 items = community,
+                sharedCookbooks = sharedCookbooks,
                 myUid = myUid,
                 saved = saved,
                 pantry = active,
@@ -796,8 +886,10 @@ fun RecipeApp() {
                     navigateTo(Screen.Account)
                 },
                 onSave = { saveFromCommunity(it) },
+                onSaveCookbook = { importSharedCookbook(it) },
                 onAddToCart = { addToCart(it) },
                 onUnshare = { unshareById(it.id) },
+                onUnshareCookbook = { unshareById(it.id) },
                 onBack = { popBack() }
             )
             Screen.Home -> HomeScreen(

@@ -209,6 +209,7 @@ internal fun RecipeCard(
     actionFilled: Boolean,
     onAction: () -> Unit,
     onAddToCart: (() -> Unit)? = null,
+    onAddToCookbook: (() -> Unit)? = null,
     secondaryLabel: String? = null,
     onSecondary: () -> Unit = {},
     byline: String? = null,
@@ -357,34 +358,46 @@ internal fun RecipeCard(
                 modifier = Modifier.weight(1f)
             )
             val pillShape = RoundedCornerShape(16.dp)
+            if (onAddToCookbook != null) {
+                Box(
+                    Modifier
+                        .clip(pillShape)
+                        .border(1.5.dp, if (featured) Color.White else RpInk, pillShape)
+                        .clickable { onAddToCookbook() }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text("+ Cookbook", color = fg, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                Spacer(Modifier.width(6.dp))
+            }
             if (secondaryLabel != null) {
                 Box(
                     Modifier
                         .clip(pillShape)
                         .border(1.5.dp, if (featured) Color.White else RpInk, pillShape)
                         .clickable { onSecondary() }
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
                 ) {
-                    Text(secondaryLabel, color = fg, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(secondaryLabel, color = fg, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                 }
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
             }
             if (actionLabel.isNotBlank()) {
-            Box(
-                Modifier
-                    .clip(pillShape)
-                    .background(if (actionFilled) RpMustard else Color.Transparent)
-                    .border(1.5.dp, if (featured) Color.White else RpInk, pillShape)
-                    .clickable { onAction() }
-                    .padding(horizontal = 14.dp, vertical = 7.dp)
-            ) {
-                Text(
-                    actionLabel,
-                    color = if (actionFilled) RpInk else fg,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-            }
+                Box(
+                    Modifier
+                        .clip(pillShape)
+                        .background(if (actionFilled) RpMustard else Color.Transparent)
+                        .border(1.5.dp, if (featured) Color.White else RpInk, pillShape)
+                        .clickable { onAction() }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        actionLabel,
+                        color = if (actionFilled) RpInk else fg,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
             }
         }
     }
