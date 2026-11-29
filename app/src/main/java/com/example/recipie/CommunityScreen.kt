@@ -169,7 +169,7 @@ internal fun CommunityScreen(
         SearchBar(
             value = query,
             onValueChange = { query = it },
-            placeholder = if (activeTab == 0) "Search title, cuisine, ingredient or cook" else "Search community cookbooks"
+            placeholder = ""
         )
         if (activeTab == 0) {
             Spacer(Modifier.height(10.dp))
@@ -492,7 +492,6 @@ internal fun CommunityScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text("Open", color = RpInk, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                                LucideIcon(LucideKind.BookOpen, RpInk, 14.dp)
                             }
                         }
                     }

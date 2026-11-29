@@ -240,7 +240,7 @@ internal fun RecipeCard(
             .padding(top = 12.dp)
             .clip(shape)
             .background(if (featured) RpTomato else Color.White)
-            .then(if (featured) Modifier else Modifier.border(if (selected) 3.dp else 2.dp, if (selected) accent else RpInk, shape))
+            .then(if (featured) Modifier else Modifier.border(2.dp, RpInk, shape))
             .combinedClickable(
                 onClick = { if (selectionMode) onToggleSelect?.invoke() else expanded = !expanded },
                 onLongClick = onAddToCookbook?.let { add ->
@@ -259,9 +259,9 @@ internal fun RecipeCard(
                         .size(24.dp)
                         .clip(CircleShape)
                         .background(if (selected) accent else Color.White)
-                        .border(2.dp, if (selected) accent else RpInk, CircleShape),
+                        .border(2.dp, RpInk, CircleShape),
                     contentAlignment = Alignment.Center
-                ) { if (selected) LucideIcon(LucideKind.Check, Color.White, 14.dp) }
+                ) { if (selected) LucideIcon(LucideKind.Check, RpInk, 16.dp) }
                 Spacer(Modifier.width(10.dp))
             }
             if (!featured) {
@@ -317,18 +317,6 @@ internal fun RecipeCard(
             }
             if (!featured) {
                 Spacer(Modifier.width(8.dp))
-                if (shared) {
-                    Box(
-                        Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(accent)
-                            .border(1.5.dp, RpInk, CircleShape)
-                            .semantics { contentDescription = "Shared with community" },
-                        contentAlignment = Alignment.Center
-                    ) { LucideIcon(LucideKind.Users, RpInk, 15.dp) }
-                    Spacer(Modifier.width(8.dp))
-                }
                 LucideIcon(LucideKind.ChevronDown, sub, 20.dp, Modifier.rotate(if (expanded) 180f else 0f))
             }
             if (featured) {
@@ -422,12 +410,13 @@ internal fun RecipeCard(
                         btnMod
                             .height(40.dp)
                             .clip(pillShape)
+                            .background(if (shared && !featured) accent else Color.Transparent)
                             .border(1.5.dp, if (featured) Color.White else RpInk, pillShape)
                             .clickable { onSecondary() }
                             .padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(secondaryLabel, color = fg, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                        Text(secondaryLabel, color = if (shared && !featured) RpInk else fg, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                     }
                 }
                 if (actionLabel.isNotBlank()) {
@@ -521,3 +510,5 @@ internal fun Modifier.holdToActivate(millis: Long, key: Any? = null, onHold: () 
         }
     }
 }
+
+

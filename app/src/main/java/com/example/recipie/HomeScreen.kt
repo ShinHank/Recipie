@@ -1124,13 +1124,6 @@ internal fun HomeScreen(
                         max = 20,
                         onChange = { onMaxIngredientsChange(it.coerceIn(2, 20)) }
                     )
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("2", color = RpMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text("20", color = RpMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
                 }
             }
         }
