@@ -1,5 +1,11 @@
 package com.example.recipie
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,6 +77,11 @@ internal fun SavedScreen(
     onBack: () -> Unit
 ) {
     var editing by remember { mutableStateOf<Recipe?>(null) }
+    // Hold a recipe to start picking several; a bar then offers "Add to cookbook" for all of them.
+    var picked by remember { mutableStateOf(setOf<String>()) }
+    var showMultiAdd by remember { mutableStateOf(false) }
+    val pickedRecipes = saved.filter { it.key in picked }
+    BackHandler(enabled = pickedRecipes.isNotEmpty() && !showMultiAdd) { picked = emptySet() }
     Box(Modifier.fillMaxSize()) {
         SavedList(
             saved = saved,
@@ -87,11 +98,57 @@ internal fun SavedScreen(
             onDeleteCookbook = onDeleteCookbook,
             onShareCookbook = onShareCookbook,
             onToggleRecipeInCookbook = onToggleRecipeInCookbook,
+            picked = picked,
+            onTogglePicked = { k -> picked = if (k in picked) picked - k else picked + k },
             signedIn = signedIn,
             accountName = accountName,
             onOpenAccount = onOpenAccount,
             onBack = onBack
         )
+        AnimatedVisibility(
+            visible = pickedRecipes.isNotEmpty(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut()
+        ) {
+            Column(Modifier.fillMaxWidth().background(RpCream)) {
+                Box(Modifier.fillMaxWidth().height(1.5.dp).background(RpInk.copy(alpha = 0.15f)))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconPill(LucideKind.X, "Clear selection", { picked = emptySet() })
+                    CookbookActionButton(
+                        label = if (pickedRecipes.size == 1) "Add to cookbook" else "Add ${pickedRecipes.size} to cookbook",
+                        fill = LocalTabAccent.current,
+                        textColor = RpInk,
+                        onClick = { showMultiAdd = true },
+                        modifier = Modifier.weight(1f),
+                        icon = LucideKind.BookOpen
+                    )
+                }
+            }
+        }
+        if (showMultiAdd && pickedRecipes.isNotEmpty()) {
+            val keys = pickedRecipes.map { it.key }
+            AddToCookbookModal(
+                recipes = pickedRecipes,
+                cookbooks = cookbooks,
+                onToggleCookbook = { cb ->
+                    val allIn = keys.all { it in cb.recipeKeys }
+                    val newKeys = if (allIn) cb.recipeKeys.filterNot { it in keys } else (cb.recipeKeys + keys).distinct()
+                    onUpdateCookbook(cb.copy(recipeKeys = newKeys))
+                },
+                onCreateAndAdd = { name, desc -> onCreateCookbook(name, desc, keys) },
+                onDismiss = {
+                    showMultiAdd = false
+                    picked = emptySet()
+                }
+            )
+        }
         editing?.let { original ->
             RecipeEditor(
                 recipe = original,
@@ -122,6 +179,8 @@ private fun SavedList(
     onDeleteCookbook: (String) -> Unit,
     onShareCookbook: (Cookbook) -> Unit,
     onToggleRecipeInCookbook: (String, String) -> Unit,
+    picked: Set<String>,
+    onTogglePicked: (String) -> Unit,
     signedIn: Boolean,
     accountName: String?,
     onOpenAccount: () -> Unit,
@@ -139,7 +198,6 @@ private fun SavedList(
 
     // Cookbook dialog states
     var showCreateCookbookDialog by remember { mutableStateOf(false) }
-    var targetRecipeForCookbook by remember { mutableStateOf<Recipe?>(null) }
     var selectedCookbookId by remember { mutableStateOf<String?>(null) }
 
     pendingDelete?.let { target ->
@@ -155,22 +213,9 @@ private fun SavedList(
                 TextButton(onClick = {
                     onDelete(target)
                     pendingDelete = null
-                }) { Text("Delete", color = RpInk, fontWeight = FontWeight.ExtraBold) }
+                }) { Text("Delete", color = RpTomato, fontWeight = FontWeight.ExtraBold) }
             },
             dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel", color = RpMuted) } }
-        )
-    }
-
-    // Modal dialog to add a specific recipe to any Cookbook
-    targetRecipeForCookbook?.let { recipe ->
-        AddToCookbookModal(
-            recipe = recipe,
-            cookbooks = cookbooks,
-            onToggleCookbook = { cb -> onToggleRecipeInCookbook(cb.id, recipe.key) },
-            onCreateAndAdd = { name ->
-                onCreateCookbook(name, "", listOf(recipe.key))
-            },
-            onDismiss = { targetRecipeForCookbook = null }
         )
     }
 
@@ -203,6 +248,7 @@ private fun SavedList(
                 selectedCookbookId = null
             },
             onToggleRecipeInCookbook = { key -> onToggleRecipeInCookbook(activeCb.id, key) },
+            onUpdate = onUpdateCookbook,
             onDismiss = { selectedCookbookId = null }
         )
     }
@@ -242,7 +288,7 @@ private fun SavedList(
             accountName = accountName,
             onProfile = onOpenAccount
         )
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 24.dp)) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = if (picked.isNotEmpty()) 100.dp else 24.dp)) {
 
         // Main Tab Switcher: Recipes vs Cookbooks
         Row(
@@ -424,10 +470,14 @@ private fun SavedList(
                             actionFilled = false,
                             onAction = { onEditRequest(recipe) },
                             onAddToCart = { onAddToCart(recipe) },
-                            onAddToCookbook = { targetRecipeForCookbook = recipe },
+                            onAddToCookbook = { onTogglePicked(recipe.key) },
+                            selectionMode = picked.isNotEmpty(),
+                            selected = recipe.key in picked,
+                            onToggleSelect = { onTogglePicked(recipe.key) },
                             secondaryLabel = if (recipe.key in sharedKeys) "Unshare" else "Share",
                             onSecondary = { if (recipe.key in sharedKeys) onUnshare(recipe) else onShare(recipe) },
                             byline = if (recipe.key in sharedKeys) "Shared with community" else null,
+                            shared = recipe.key in sharedKeys,
                             modifier = mod
                         )
                     }
@@ -534,21 +584,6 @@ private fun SavedList(
                             ) {
                                 Text("Share", color = RpInk, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                             }
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .height(44.dp)
-                                    .clip(pillShape)
-                                    .background(LocalTabAccent.current)
-                                    .border(1.5.dp, RpInk, pillShape)
-                                    .clickable { selectedCookbookId = cb.id },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Open & edit", color = RpInk, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-                                    LucideIcon(LucideKind.BookOpen, RpInk, 16.dp)
-                                }
-                            }
                         }
                     }
                 }
@@ -558,17 +593,18 @@ private fun SavedList(
     }
 }
 
-/** Modal dialog to add a specific recipe to any Cookbook. */
+/** Modal dialog to add the selected recipes to any Cookbook (or to a new one). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddToCookbookModal(
-    recipe: Recipe,
+    recipes: List<Recipe>,
     cookbooks: List<Cookbook>,
     onToggleCookbook: (Cookbook) -> Unit,
-    onCreateAndAdd: (String) -> Unit,
+    onCreateAndAdd: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var newName by remember { mutableStateOf("") }
+    var newDesc by remember { mutableStateOf("") }
     val cardShape = RoundedCornerShape(28.dp)
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
@@ -604,7 +640,7 @@ private fun AddToCookbookModal(
                 Column(Modifier.weight(1f)) {
                     Text("Add to cookbook", color = RpInk, fontSize = 22.sp, letterSpacing = (-0.5).sp, fontWeight = FontWeight.ExtraBold)
                     Text(
-                        recipe.title,
+                        if (recipes.size == 1) recipes[0].title else "${recipes.size} recipes selected",
                         color = RpInk.copy(alpha = 0.75f),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
@@ -640,7 +676,8 @@ private fun AddToCookbookModal(
                     SectionLabel("YOUR COOKBOOKS")
                     Spacer(Modifier.height(10.dp))
                     cookbooks.forEach { cb ->
-                        val inCookbook = recipe.key in cb.recipeKeys
+                        val have = recipes.count { it.key in cb.recipeKeys }
+                        val inCookbook = have == recipes.size
                         val shape = RoundedCornerShape(18.dp)
                         Row(
                             Modifier
@@ -675,7 +712,8 @@ private fun AddToCookbookModal(
                                 )
                                 val n = cb.recipeKeys.size
                                 Text(
-                                    if (n == 1) "1 recipe" else "$n recipes",
+                                    (if (n == 1) "1 recipe" else "$n recipes") +
+                                        if (have > 0 && !inCookbook) " · $have of ${recipes.size} already in" else "",
                                     color = RpMuted,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
@@ -695,6 +733,8 @@ private fun AddToCookbookModal(
                 SectionLabel("NEW COOKBOOK")
                 Spacer(Modifier.height(8.dp))
                 SearchField(newName, { newName = it }, "Name your cookbook")
+                Spacer(Modifier.height(8.dp))
+                SearchField(newDesc, { newDesc = it.take(120) }, "Description (optional)")
                 Spacer(Modifier.height(10.dp))
                 val canCreate = newName.isNotBlank()
                 CookbookActionButton(
@@ -702,7 +742,7 @@ private fun AddToCookbookModal(
                     fill = if (canCreate) LocalTabAccent.current else RpOff,
                     textColor = if (canCreate) RpInk else RpOffText,
                     onClick = {
-                        onCreateAndAdd(newName.trim())
+                        onCreateAndAdd(newName.trim(), newDesc.trim())
                         onDismiss()
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -804,9 +844,45 @@ private fun CookbookDetailModal(
     onShareCookbook: () -> Unit,
     onDeleteCookbook: () -> Unit,
     onToggleRecipeInCookbook: (recipeKey: String) -> Unit,
+    onUpdate: (Cookbook) -> Unit,
     onDismiss: () -> Unit
 ) {
     var showAddMore by remember { mutableStateOf(false) }
+    var showEdit by remember { mutableStateOf(false) }
+
+    if (showEdit) {
+        var nameDraft by remember { mutableStateOf(cookbook.name) }
+        var descDraft by remember { mutableStateOf(cookbook.description) }
+        AlertDialog(
+            containerColor = RpDialogContainer,
+            shape = RpDialogShape,
+            titleContentColor = RpInk,
+            textContentColor = RpInk,
+            onDismissRequest = { showEdit = false },
+            title = { Text("Edit cookbook", fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Column {
+                    Text("Name", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = RpMuted)
+                    Spacer(Modifier.height(4.dp))
+                    SearchField(nameDraft, { nameDraft = it.take(60) }, "Cookbook name")
+                    Spacer(Modifier.height(12.dp))
+                    Text("Description", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = RpMuted)
+                    Spacer(Modifier.height(4.dp))
+                    SearchField(descDraft, { descDraft = it.take(120) }, "Description (optional)")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = nameDraft.isNotBlank(),
+                    onClick = {
+                        onUpdate(cookbook.copy(name = nameDraft.trim(), description = descDraft.trim()))
+                        showEdit = false
+                    }
+                ) { Text("Save", color = if (nameDraft.isNotBlank()) RpInk else RpOffText, fontWeight = FontWeight.ExtraBold) }
+            },
+            dismissButton = { TextButton(onClick = { showEdit = false }) { Text("Cancel", color = RpMuted) } }
+        )
+    }
 
     CookbookScaffold(
         title = cookbook.name,
@@ -814,9 +890,10 @@ private fun CookbookDetailModal(
         meta = "${recipes.size} ${if (recipes.size == 1) "recipe" else "recipes"}",
         color = RpMint,
         onClose = onDismiss,
+        onEdit = { showEdit = true },
         actions = {
             CookbookActionButton("Share", Color.White, RpInk, onShareCookbook, Modifier.weight(1f))
-            CookbookActionButton("Delete", RpInk, Color.White, onDeleteCookbook, Modifier.weight(1f), icon = LucideKind.Trash2)
+            CookbookActionButton("Delete", RpTomato, Color.White, onDeleteCookbook, Modifier.weight(1f), icon = LucideKind.Trash2)
         }
     ) {
         if (recipes.isEmpty()) {
@@ -905,7 +982,7 @@ private fun SwipeToDelete(onDelete: () -> Unit, content: @Composable (Modifier) 
                     .fillMaxHeight()
                     .width(80.dp)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(RpInk)
+                    .background(RpTomato)
                     .clickable {
                         offsetPx = 0f
                         onDelete()

@@ -8,6 +8,17 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -861,7 +872,19 @@ fun RecipeApp() {
 
     var showTutorial by remember { mutableStateOf(false) }
 
-    val showNav = screen in listOf(Screen.Home, Screen.Community, Screen.Saved, Screen.Cart) && !WindowInsets.isImeVisible
+    val isTabScreen = screen in listOf(Screen.Home, Screen.Community, Screen.Saved, Screen.Cart) && !WindowInsets.isImeVisible
+    // The bottom bar slides away while scrolling down and back in while scrolling up (Home starts with it hidden).
+    var navVisible by remember(screen) { mutableStateOf(screen != Screen.Home) }
+    val showNav = isTabScreen && navVisible
+    val navProgress by androidx.compose.animation.core.animateFloatAsState(if (showNav) 1f else 0f, label = "nav")
+    val navScrollConnection = remember(screen) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y > 6f) navVisible = true else if (available.y < -6f) navVisible = false
+                return Offset.Zero
+            }
+        }
+    }
     // Each tab (except Home, which keeps its original look) colours its controls with its own theme colour.
     val tabAccent = when (screen) {
         Screen.Saved -> RpMint
@@ -890,7 +913,8 @@ fun RecipeApp() {
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .then(if (showNav) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)
+                .then(if (isTabScreen) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)
+                .then(if (isTabScreen) Modifier.nestedScroll(navScrollConnection) else Modifier)
         ) {
         when (screen) {
             Screen.Cart -> CartScreen(
@@ -1026,8 +1050,19 @@ fun RecipeApp() {
             )
         }
         }
-        if (showNav) {
-            BottomNavBar(
+        if (isTabScreen) {
+            // The bar's height shrinks with navProgress, so everything above it (including Home's Find bar) glides with it.
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clipToBounds()
+                    .layout { measurable, constraints ->
+                        val p = measurable.measure(constraints)
+                        val h = Math.round(p.height * navProgress)
+                        layout(p.width, h) { p.place(0, h - p.height) }
+                    }
+            ) {
+                BottomNavBar(
                 selected = when (screen) {
                     Screen.Community -> NavTab.Community
                     Screen.Saved -> NavTab.Saved
@@ -1038,6 +1073,14 @@ fun RecipeApp() {
                     NavTab.Cart to cart.count { !it.bought }
                 ),
                 onSelect = { openTab(it) }
+            )
+            }
+            // Keeps the system navigation area reserved so nothing jumps when the bar hides.
+            Spacer(
+                Modifier
+                    .fillMaxWidth()
+                    .windowInsetsBottomHeight(WindowInsets.navigationBars)
+                    .background(androidx.compose.ui.graphics.Color.White.copy(alpha = navProgress))
             )
         }
     }

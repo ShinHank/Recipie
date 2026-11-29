@@ -93,12 +93,13 @@ internal fun BottomNavBar(
         Row(
             Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             NavTab.values().forEach { tab ->
                 val isSel = tab == selected
+                // Home's selected square is tomato, so its icon and label go white to stay readable.
+                val onSel = if (tab == NavTab.Home) Color.White else RpInk
                 val shape = RoundedCornerShape(18.dp)
                 val badge = badges[tab] ?: 0
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -117,7 +118,7 @@ internal fun BottomNavBar(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            LucideIcon(tab.icon, if (isSel) RpInk else RpMuted, 22.dp)
+                            LucideIcon(tab.icon, if (isSel) onSel else RpMuted, 22.dp)
                             if (badge > 0) {
                                 Box(
                                     Modifier
@@ -143,7 +144,7 @@ internal fun BottomNavBar(
                         Spacer(Modifier.height(2.dp))
                         Text(
                             tab.label,
-                            color = if (isSel) RpInk else RpMuted,
+                            color = if (isSel) onSel else RpMuted,
                             fontSize = 11.sp,
                             fontWeight = if (isSel) FontWeight.ExtraBold else FontWeight.Bold,
                             maxLines = 1
@@ -389,7 +390,7 @@ internal fun ConfirmRemoveDialog(title: String, text: String, onConfirm: () -> U
         title = { Text(title, fontWeight = FontWeight.ExtraBold) },
         text = { Text(text, fontSize = 14.sp) },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text("Delete", color = RpInk, fontWeight = FontWeight.ExtraBold) }
+            TextButton(onClick = onConfirm) { Text("Delete", color = RpTomato, fontWeight = FontWeight.ExtraBold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
@@ -508,7 +509,7 @@ internal fun TutorialDialog(current: NavTab, onDismiss: () -> Unit) {
         GestureTip("HOLD", NavTab.Home, "Ingredient chip · Home", "Hold for a second to start selecting ingredients to delete."),
         GestureTip("HOLD + DRAG", NavTab.Home, "Ingredient chip · Home", "In Edit mode, hold a chip then drag it to a new spot to reorder."),
         GestureTip("HOLD", NavTab.Home, "Your own chip · Home", "Hold a cuisine, taste or dietary restriction you added to remove it."),
-        GestureTip("HOLD", NavTab.Saved, "Recipe card · Saved", "Hold a saved recipe to add it to a cookbook (or remove it from one)."),
+        GestureTip("HOLD", NavTab.Saved, "Recipe card · Saved", "Hold a saved recipe to start selecting, tap more recipes, then use the Add to cookbook button."),
         GestureTip("SWIPE ←", NavTab.Saved, "Recipe card · Saved", "Swipe a saved recipe left to reveal Delete. Swipe back to close."),
         GestureTip("TAP", null, "Recipe card · anywhere", "Tap a card to open its ingredients and steps.")
     ).sortedBy { rank(it.tab) }
@@ -518,7 +519,7 @@ internal fun TutorialDialog(current: NavTab, onDismiss: () -> Unit) {
         Triple("Home · dietary restrictions", NavTab.Home, "Turn a restriction on and recipes avoid it. Conflicting ingredients are marked and switched off."),
         Triple("Find recipes", NavTab.Home, "Cooks up recipes from your switched-on ingredients. \"Cook a specific dish\" ignores your kitchen and writes a recipe for any dish you name."),
         Triple("Reading a recipe card", null, "The tile shows cooking time: mint is 15 min or less, yellow up to 30, peach longer. Green ingredients you have, red ones are missing and can go to your Cart."),
-        Triple("Saved & cookbooks", NavTab.Saved, "Keep recipes you like and group them into cookbooks. Open a cookbook to edit, share or delete it."),
+        Triple("Saved & cookbooks", NavTab.Saved, "Keep recipes you like and group them into cookbooks. Tap a cookbook to open it, then edit its name or description, share or delete it."),
         Triple("Community", NavTab.Community, "Browse recipes and cookbooks from other cooks and save your favourites. Search, Filter and the sort switch narrow things down."),
         Triple("Cart", NavTab.Cart, "Missing ingredients land here. Tick them off as you shop, then clear what you've bought.")
     ).sortedBy { rank(it.second) }
@@ -596,6 +597,7 @@ internal fun CookbookScaffold(
     meta: String,
     color: Color,
     onClose: () -> Unit,
+    onEdit: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -625,6 +627,10 @@ internal fun CookbookScaffold(
                         contentAlignment = Alignment.Center
                     ) { LucideIcon(LucideKind.BookOpen, RpInk, 24.dp) }
                     Spacer(Modifier.weight(1f))
+                    if (onEdit != null) {
+                        IconPill(LucideKind.Pencil, "Edit cookbook", onEdit)
+                        Spacer(Modifier.width(8.dp))
+                    }
                     IconPill(LucideKind.X, "Close", onClose)
                 }
                 Spacer(Modifier.height(14.dp))

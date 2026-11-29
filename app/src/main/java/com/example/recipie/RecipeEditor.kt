@@ -68,6 +68,8 @@ internal fun RecipeEditor(
             .navigationBarsPadding()
             .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp)
     ) {
+        IconPill(LucideKind.ArrowLeft, "Back", onCancel)
+        Spacer(Modifier.height(14.dp))
         Text(
             "Edit recipe",
             color = RpInk,
@@ -93,7 +95,26 @@ internal fun RecipeEditor(
         Spacer(Modifier.height(8.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Easy", "Medium", "Hard").forEach { d ->
-                CuisineChip(d, difficulty.equals(d, true), { difficulty = d })
+                val on = difficulty.equals(d, true)
+                val tint = when (d) {
+                    "Easy" -> RpMint
+                    "Medium" -> RpMustard
+                    else -> RpPeach
+                }
+                val chipShape = RoundedCornerShape(22.dp)
+                Row(
+                    Modifier
+                        .clip(chipShape)
+                        .background(tint)
+                        .border(if (on) 3.5.dp else 1.5.dp, RpInk, chipShape)
+                        .clickable { difficulty = d }
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (on) LucideIcon(LucideKind.Check, RpInk, 14.dp)
+                    Text(d, color = RpInk, fontSize = 14.sp, fontWeight = if (on) FontWeight.ExtraBold else FontWeight.Medium)
+                }
             }
         }
 
@@ -150,7 +171,8 @@ internal fun RecipeEditor(
                     .weight(1f)
                     .height(52.dp)
                     .clip(shape)
-                    .background(if (canSave) RpTomato else RpMuted)
+                    .background(if (canSave) LocalTabAccent.current else RpOff)
+                    .border(2.dp, if (canSave) RpInk else RpOffBorder, shape)
                     .clickable(enabled = canSave) {
                         onSave(
                             recipe.copy(
@@ -165,7 +187,7 @@ internal fun RecipeEditor(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Text("Save", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Save", color = if (canSave) RpInk else RpOffText, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
             }
         }
     }

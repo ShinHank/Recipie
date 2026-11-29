@@ -46,6 +46,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 
@@ -218,8 +219,13 @@ internal fun RecipeCard(
     secondaryLabel: String? = null,
     onSecondary: () -> Unit = {},
     byline: String? = null,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelect: (() -> Unit)? = null,
+    shared: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val accent = LocalTabAccent.current
     var expanded by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val minutes = minutesOf(recipe.time)
@@ -234,9 +240,9 @@ internal fun RecipeCard(
             .padding(top = 12.dp)
             .clip(shape)
             .background(if (featured) RpTomato else Color.White)
-            .then(if (featured) Modifier else Modifier.border(2.dp, RpInk, shape))
+            .then(if (featured) Modifier else Modifier.border(if (selected) 3.dp else 2.dp, if (selected) accent else RpInk, shape))
             .combinedClickable(
-                onClick = { expanded = !expanded },
+                onClick = { if (selectionMode) onToggleSelect?.invoke() else expanded = !expanded },
                 onLongClick = onAddToCookbook?.let { add ->
                     {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -247,6 +253,17 @@ internal fun RecipeCard(
             .padding(if (featured) 22.dp else 14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selectionMode && !featured) {
+                Box(
+                    Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) accent else Color.White)
+                        .border(2.dp, if (selected) accent else RpInk, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) { if (selected) LucideIcon(LucideKind.Check, Color.White, 14.dp) }
+                Spacer(Modifier.width(10.dp))
+            }
             if (!featured) {
                 Column(
                     Modifier
@@ -298,6 +315,22 @@ internal fun RecipeCard(
                     Text(byline, color = sub, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
+            if (!featured) {
+                Spacer(Modifier.width(8.dp))
+                if (shared) {
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(accent)
+                            .border(1.5.dp, RpInk, CircleShape)
+                            .semantics { contentDescription = "Shared with community" },
+                        contentAlignment = Alignment.Center
+                    ) { LucideIcon(LucideKind.Users, RpInk, 15.dp) }
+                    Spacer(Modifier.width(8.dp))
+                }
+                LucideIcon(LucideKind.ChevronDown, sub, 20.dp, Modifier.rotate(if (expanded) 180f else 0f))
+            }
             if (featured) {
                 Spacer(Modifier.width(16.dp))
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -308,6 +341,8 @@ internal fun RecipeCard(
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text("min", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                    Spacer(Modifier.height(2.dp))
+                    LucideIcon(LucideKind.ChevronDown, Color.White, 20.dp, Modifier.rotate(if (expanded) 180f else 0f))
                 }
             }
         }
@@ -371,17 +406,7 @@ internal fun RecipeCard(
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (expanded) "▴ Hide" else "▾ Details",
-                color = sub,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        val buttonCount = listOf(secondaryLabel != null, actionLabel.isNotBlank()).count { it }
+        val buttonCount = if (selectionMode) 0 else listOf(secondaryLabel != null, actionLabel.isNotBlank()).count { it }
         if (buttonCount > 0) {
             Spacer(Modifier.height(12.dp))
             val pillShape = RoundedCornerShape(20.dp)
