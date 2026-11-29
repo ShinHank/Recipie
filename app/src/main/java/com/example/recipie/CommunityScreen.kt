@@ -219,7 +219,7 @@ internal fun CommunityScreen(
                     if (activeFilters > 0) {
                         Text(
                             "Unselect all",
-                            color = RpTomato,
+                            color = RpInk,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier
@@ -442,7 +442,7 @@ internal fun CommunityScreen(
                             }
                             Text(
                                 "${cb.recipes.size} ${if (cb.recipes.size == 1) "recipe" else "recipes"}",
-                                color = RpTomato,
+                                color = RpInk,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -557,7 +557,7 @@ private fun CommunityCookbookDetailModal(
                 enabled = !alreadySaved
             )
             if (mine) {
-                CookbookActionButton("Unshare", Color.White, RpTomato, onUnshare, Modifier.weight(1f), outline = RpTomato)
+                CookbookActionButton("Unshare", RpInk, Color.White, onUnshare, Modifier.weight(1f))
             }
         }
     ) {

@@ -64,12 +64,18 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 /** The four bottom tabs. */
-internal enum class NavTab(val label: String, val icon: LucideKind) {
-    Home("Home", LucideKind.House),
-    Community("Community", LucideKind.Users),
-    Saved("Saved", LucideKind.Bookmark),
-    Cart("Cart", LucideKind.ShoppingCart)
+internal enum class NavTab(val label: String, val icon: LucideKind, val theme: Color) {
+    Home("Home", LucideKind.House, RpTomato),
+    Community("Community", LucideKind.Users, RpMustard),
+    Saved("Saved", LucideKind.Bookmark, RpMint),
+    Cart("Cart", LucideKind.ShoppingCart, RpPeach)
 }
+
+/**
+ * Accent colour for the current tab's interactive elements (selected chips, buttons, sliders).
+ * Defaults to mustard, which is what Home uses, so Home keeps its original look.
+ */
+internal val LocalTabAccent = androidx.compose.runtime.staticCompositionLocalOf { RpMustard }
 
 /** Bottom tab bar with the same chunky ink-outline look as the rest of the app. */
 @Composable
@@ -100,7 +106,7 @@ internal fun BottomNavBar(
                         Modifier
                             .fillMaxWidth()
                             .clip(shape)
-                            .background(if (isSel) RpMustard else Color.Transparent)
+                            .background(if (isSel) tab.theme else Color.Transparent)
                             .then(if (isSel) Modifier.border(1.5.dp, RpInk, shape) else Modifier)
                             .clickable { onSelect(tab) }
                             .semantics {
@@ -119,7 +125,7 @@ internal fun BottomNavBar(
                                         .offset(x = 10.dp, y = (-6).dp)
                                         .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
                                         .clip(CircleShape)
-                                        .background(RpTomato)
+                                        .background(RpInk)
                                         .padding(horizontal = 4.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -360,7 +366,7 @@ internal fun RpSlider(value: Int, min: Int, max: Int, onChange: (Int) -> Unit, m
                 .width(with(density) { (thumbPx / 2f + frac * (widthPx - thumbPx).coerceAtLeast(0f)).toDp() })
                 .height(14.dp)
                 .clip(trackShape)
-                .background(RpMustard)
+                .background(LocalTabAccent.current)
                 .border(2.dp, RpInk, trackShape)
         )
         Box(
@@ -383,11 +389,15 @@ internal fun ConfirmRemoveDialog(title: String, text: String, onConfirm: () -> U
         title = { Text(title, fontWeight = FontWeight.ExtraBold) },
         text = { Text(text, fontSize = 14.sp) },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text("Delete", color = RpTomato, fontWeight = FontWeight.ExtraBold) }
+            TextButton(onClick = onConfirm) { Text("Delete", color = RpInk, fontWeight = FontWeight.ExtraBold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
+
+/** Look shared by every AlertDialog so none of them pick up system (dynamic) colours. */
+internal val RpDialogContainer = RpCream
+internal val RpDialogShape = RoundedCornerShape(24.dp)
 
 /** Small muted hint line, e.g. "Tap to toggle · hold to delete". */
 @Composable
@@ -410,7 +420,9 @@ internal fun minutesColor(minutes: Int?): Color = when {
 internal val LocalOpenTutorial = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> { {} }
 
 /** One hidden gesture: a coloured verb badge, where it works, and what it does. */
-private data class GestureTip(val verb: String, val badge: Color, val where: String, val what: String)
+private data class GestureTip(val verb: String, val tab: NavTab?, val where: String, val what: String) {
+    val badge: Color get() = tab?.theme ?: RpOff
+}
 
 @Composable
 private fun GestureRow(tip: GestureTip) {
@@ -426,20 +438,22 @@ private fun GestureRow(tip: GestureTip) {
     ) {
         Box(
             Modifier
-                .width(70.dp)
+                .width(78.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(tip.badge)
                 .border(1.5.dp, RpInk, RoundedCornerShape(12.dp))
-                .padding(vertical = 8.dp),
+                .padding(horizontal = 4.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 tip.verb,
                 color = if (tip.badge == RpTomato) Color.White else RpInk,
                 fontSize = 11.sp,
+                lineHeight = 13.sp,
                 letterSpacing = 0.5.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 fontWeight = FontWeight.ExtraBold,
-                maxLines = 1
+                maxLines = 2
             )
         }
         Spacer(Modifier.width(12.dp))
@@ -483,25 +497,31 @@ private fun GuideHeading(text: String, sub: String? = null) {
 }
 
 @Composable
-internal fun TutorialDialog(onDismiss: () -> Unit) {
+internal fun TutorialDialog(current: NavTab, onDismiss: () -> Unit) {
+    // Everything is tagged with the tab it belongs to: it takes that tab's colour and the current tab's tips come first.
+    fun rank(t: NavTab?) = when {
+        t == current -> 0
+        t == null -> 1
+        else -> 2 + t.ordinal
+    }
     val gestures = listOf(
-        GestureTip("HOLD", RpTomato, "Ingredient chip · Home", "Hold for a second to start selecting ingredients to delete."),
-        GestureTip("HOLD + DRAG", RpPeach, "Ingredient chip · Home", "In Edit mode, hold a chip then drag it to a new spot to reorder."),
-        GestureTip("HOLD", RpTomato, "Your own chip · Home", "Hold a cuisine, taste or dietary restriction you added to remove it."),
-        GestureTip("HOLD", RpTomato, "Recipe card · Saved", "Hold a saved recipe to add it to a cookbook (or remove it from one)."),
-        GestureTip("SWIPE ←", RpMint, "Recipe card · Saved", "Swipe a saved recipe left to reveal Delete. Swipe back to close."),
-        GestureTip("TAP", RpMustard, "Recipe card · anywhere", "Tap a card to open its ingredients and steps.")
-    )
+        GestureTip("HOLD", NavTab.Home, "Ingredient chip · Home", "Hold for a second to start selecting ingredients to delete."),
+        GestureTip("HOLD + DRAG", NavTab.Home, "Ingredient chip · Home", "In Edit mode, hold a chip then drag it to a new spot to reorder."),
+        GestureTip("HOLD", NavTab.Home, "Your own chip · Home", "Hold a cuisine, taste or dietary restriction you added to remove it."),
+        GestureTip("HOLD", NavTab.Saved, "Recipe card · Saved", "Hold a saved recipe to add it to a cookbook (or remove it from one)."),
+        GestureTip("SWIPE ←", NavTab.Saved, "Recipe card · Saved", "Swipe a saved recipe left to reveal Delete. Swipe back to close."),
+        GestureTip("TAP", null, "Recipe card · anywhere", "Tap a card to open its ingredients and steps.")
+    ).sortedBy { rank(it.tab) }
     val guides = listOf(
-        Triple("Home · your kitchen", RpMustard, "Tap an ingredient to switch it on or off. The magnifier searches, and the sliders icon selects or unselects everything."),
-        Triple("Home · preferences", RpMint, "Choose cuisine, difficulty, cooking time and tastes. Max ingredients caps how long each recipe's list gets."),
-        Triple("Home · dietary restrictions", RpPeach, "Turn a restriction on and recipes avoid it. Conflicting ingredients are marked and switched off."),
-        Triple("Find recipes", RpTomato, "Cooks up recipes from your switched-on ingredients. \"Cook a specific dish\" ignores your kitchen and writes a recipe for any dish you name."),
-        Triple("Reading a recipe card", RpMustard, "The tile shows cooking time: mint is 15 min or less, yellow up to 30, peach longer. Green ingredients you have, red ones are missing and can go to your Cart."),
-        Triple("Saved & cookbooks", RpMint, "Keep recipes you like and group them into cookbooks. Open a cookbook to edit, share or delete it."),
-        Triple("Community", RpMustard, "Browse recipes and cookbooks from other cooks and save your favourites. Search, Filter and the sort switch narrow things down."),
-        Triple("Cart", RpPeach, "Missing ingredients land here. Tick them off as you shop, then clear what you've bought.")
-    )
+        Triple("Home · your kitchen", NavTab.Home, "Tap an ingredient to switch it on or off. The magnifier searches, and the sliders icon selects or unselects everything."),
+        Triple("Home · preferences", NavTab.Home, "Choose cuisine, difficulty, cooking time and tastes. Max ingredients caps how long each recipe's list gets."),
+        Triple("Home · dietary restrictions", NavTab.Home, "Turn a restriction on and recipes avoid it. Conflicting ingredients are marked and switched off."),
+        Triple("Find recipes", NavTab.Home, "Cooks up recipes from your switched-on ingredients. \"Cook a specific dish\" ignores your kitchen and writes a recipe for any dish you name."),
+        Triple("Reading a recipe card", null, "The tile shows cooking time: mint is 15 min or less, yellow up to 30, peach longer. Green ingredients you have, red ones are missing and can go to your Cart."),
+        Triple("Saved & cookbooks", NavTab.Saved, "Keep recipes you like and group them into cookbooks. Open a cookbook to edit, share or delete it."),
+        Triple("Community", NavTab.Community, "Browse recipes and cookbooks from other cooks and save your favourites. Search, Filter and the sort switch narrow things down."),
+        Triple("Cart", NavTab.Cart, "Missing ingredients land here. Tick them off as you shop, then clear what you've bought.")
+    ).sortedBy { rank(it.second) }
     val cardShape = RoundedCornerShape(28.dp)
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
@@ -509,6 +529,8 @@ internal fun TutorialDialog(onDismiss: () -> Unit) {
     ) {
         Column(
             Modifier
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 24.dp)
                 .fillMaxWidth()
                 .heightIn(max = 680.dp)
@@ -520,7 +542,7 @@ internal fun TutorialDialog(onDismiss: () -> Unit) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .background(RpMustard)
+                    .background(current.theme)
                     .padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -535,7 +557,7 @@ internal fun TutorialDialog(onDismiss: () -> Unit) {
                 ) { LucideIcon(LucideKind.Info, RpInk, 24.dp) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("How recipie works", color = RpInk, fontSize = 22.sp, letterSpacing = (-0.5).sp, fontWeight = FontWeight.ExtraBold)
+                    Text("How recipie works", color = RpInk, fontSize = 22.sp, lineHeight = 24.sp, letterSpacing = (-0.5).sp, fontWeight = FontWeight.ExtraBold)
                     Text("Tips, shortcuts and hidden gestures", color = RpInk.copy(alpha = 0.75f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
                 IconPill(LucideKind.X, "Close", onDismiss)
@@ -554,11 +576,12 @@ internal fun TutorialDialog(onDismiss: () -> Unit) {
                 Spacer(Modifier.height(10.dp))
                 GuideHeading("Around the app")
                 Spacer(Modifier.height(2.dp))
-                guides.forEach { (title, color, body) -> GuideCard(title, color, body) }
+                guides.forEach { (title, tab, body) -> GuideCard(title, tab?.theme ?: RpOff, body) }
                 Spacer(Modifier.height(6.dp))
             }
             // Footer
-            Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)) {
+            Box(Modifier.fillMaxWidth().height(1.5.dp).background(RpInk.copy(alpha = 0.15f)))
+            Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
                 CookbookActionButton("Got it", RpInk, Color.White, onDismiss, Modifier.fillMaxWidth())
             }
         }

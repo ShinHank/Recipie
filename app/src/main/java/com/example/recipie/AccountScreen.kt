@@ -185,7 +185,17 @@ internal fun AccountScreen(
         }
         info?.let {
             Spacer(Modifier.height(14.dp))
-            Text(it, color = RpInk, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            val noticeShape = RoundedCornerShape(16.dp)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(noticeShape)
+                    .background(RpMint)
+                    .border(1.5.dp, RpInk, noticeShape)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                Text(it, color = RpInk, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }

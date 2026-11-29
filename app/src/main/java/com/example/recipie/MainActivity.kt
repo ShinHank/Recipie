@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -828,6 +829,10 @@ fun RecipeApp() {
 
     pendingShare?.let { recipe ->
         AlertDialog(
+            containerColor = RpDialogContainer,
+            shape = RpDialogShape,
+            titleContentColor = RpInk,
+            textContentColor = RpInk,
             onDismissRequest = { pendingShare = null },
             title = { Text("Pick a display name") },
             text = {
@@ -848,17 +853,33 @@ fun RecipeApp() {
                         pendingShare = null
                         publish(recipe, authorName)
                     }
-                ) { Text("Share") }
+                ) { Text("Share", color = RpInk, fontWeight = FontWeight.ExtraBold) }
             },
-            dismissButton = { TextButton(onClick = { pendingShare = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { pendingShare = null }) { Text("Cancel", color = RpMuted) } }
         )
     }
 
     var showTutorial by remember { mutableStateOf(false) }
-    if (showTutorial) TutorialDialog { showTutorial = false }
 
     val showNav = screen in listOf(Screen.Home, Screen.Community, Screen.Saved, Screen.Cart) && !WindowInsets.isImeVisible
-    CompositionLocalProvider(LocalOpenTutorial provides { showTutorial = true }) {
+    // Each tab (except Home, which keeps its original look) colours its controls with its own theme colour.
+    val tabAccent = when (screen) {
+        Screen.Saved -> RpMint
+        Screen.Cart -> RpPeach
+        else -> RpMustard
+    }
+    CompositionLocalProvider(
+        LocalOpenTutorial provides { showTutorial = true },
+        LocalTabAccent provides tabAccent
+    ) {
+    if (showTutorial) TutorialDialog(
+        current = when (screen) {
+            Screen.Community -> NavTab.Community
+            Screen.Saved -> NavTab.Saved
+            Screen.Cart -> NavTab.Cart
+            else -> NavTab.Home
+        }
+    ) { showTutorial = false }
     Column(
         Modifier
             .fillMaxSize()

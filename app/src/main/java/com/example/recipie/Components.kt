@@ -343,7 +343,7 @@ internal fun RecipeCard(
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(16.dp))
-                        .background(if (featured) Color.White else RpMustard)
+                        .background(if (featured) Color.White else LocalTabAccent.current)
                         .border(1.5.dp, RpInk, RoundedCornerShape(16.dp))
                         .clickable { onAddToCart() }
                         .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -380,14 +380,6 @@ internal fun RecipeCard(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
-            if (onAddToCookbook != null) {
-                Text(
-                    "Hold to add to cookbook",
-                    color = sub,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
         }
         val buttonCount = listOf(secondaryLabel != null, actionLabel.isNotBlank()).count { it }
         if (buttonCount > 0) {
@@ -418,7 +410,7 @@ internal fun RecipeCard(
                         btnMod
                             .height(40.dp)
                             .clip(pillShape)
-                            .background(if (actionFilled) RpMustard else Color.Transparent)
+                            .background(if (actionFilled) LocalTabAccent.current else Color.Transparent)
                             .border(1.5.dp, if (featured) Color.White else RpInk, pillShape)
                             .clickable { onAction() }
                             .padding(horizontal = 14.dp),

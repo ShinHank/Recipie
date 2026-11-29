@@ -144,6 +144,10 @@ private fun SavedList(
 
     pendingDelete?.let { target ->
         AlertDialog(
+            containerColor = RpDialogContainer,
+            shape = RpDialogShape,
+            titleContentColor = RpInk,
+            textContentColor = RpInk,
             onDismissRequest = { pendingDelete = null },
             title = { Text("Delete recipe?") },
             text = { Text("\"${target.title}\" will be removed from your saved recipes.") },
@@ -151,9 +155,9 @@ private fun SavedList(
                 TextButton(onClick = {
                     onDelete(target)
                     pendingDelete = null
-                }) { Text("Delete", color = RpTomato) }
+                }) { Text("Delete", color = RpInk, fontWeight = FontWeight.ExtraBold) }
             },
-            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel", color = RpMuted) } }
         )
     }
 
@@ -294,7 +298,7 @@ private fun SavedList(
                 Modifier
                     .height(42.dp)
                     .clip(fShape)
-                    .background(if (showFilters || activeCount > 0) RpMustard else Color.White)
+                    .background(if (showFilters || activeCount > 0) LocalTabAccent.current else Color.White)
                     .border(2.dp, RpInk, fShape)
                     .clickable { showFilters = !showFilters }
                     .padding(horizontal = 14.dp),
@@ -334,7 +338,7 @@ private fun SavedList(
                         if (activeCount > 0) {
                             Text(
                                 "Unselect all",
-                                color = RpTomato,
+                                color = RpInk,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 modifier = Modifier
@@ -442,7 +446,7 @@ private fun SavedList(
                 Modifier
                     .height(42.dp)
                     .clip(btnShape)
-                    .background(RpMustard)
+                    .background(LocalTabAccent.current)
                     .border(2.dp, RpInk, btnShape)
                     .clickable { showCreateCookbookDialog = true }
                     .padding(horizontal = 14.dp),
@@ -506,7 +510,7 @@ private fun SavedList(
                                 }
                                 Text(
                                     "$cbRecipesCount ${if (cbRecipesCount == 1) "recipe" else "recipes"}",
-                                    color = RpTomato,
+                                    color = RpInk,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -535,7 +539,7 @@ private fun SavedList(
                                     .weight(1f)
                                     .height(44.dp)
                                     .clip(pillShape)
-                                    .background(RpMustard)
+                                    .background(LocalTabAccent.current)
                                     .border(1.5.dp, RpInk, pillShape)
                                     .clickable { selectedCookbookId = cb.id },
                                 contentAlignment = Alignment.Center
@@ -634,13 +638,6 @@ private fun AddToCookbookModal(
                     }
                 } else {
                     SectionLabel("YOUR COOKBOOKS")
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Tap to add or remove this recipe",
-                        color = RpMuted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
                     Spacer(Modifier.height(10.dp))
                     cookbooks.forEach { cb ->
                         val inCookbook = recipe.key in cb.recipeKeys
@@ -664,7 +661,7 @@ private fun AddToCookbookModal(
                                     .border(2.dp, if (inCookbook) RpInk else RpOffBorder, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (inCookbook) LucideIcon(LucideKind.Check, Color.White, 14.dp)
+                                if (inCookbook) LucideIcon(LucideKind.Trash2, Color.White, 14.dp)
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
@@ -685,7 +682,7 @@ private fun AddToCookbookModal(
                                 )
                             }
                             Text(
-                                if (inCookbook) "Added" else "Add",
+                                if (inCookbook) "Remove" else "Add",
                                 color = RpInk,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold
@@ -702,8 +699,8 @@ private fun AddToCookbookModal(
                 val canCreate = newName.isNotBlank()
                 CookbookActionButton(
                     label = "Create & add",
-                    fill = if (canCreate) RpTomato else RpOff,
-                    textColor = if (canCreate) Color.White else RpOffText,
+                    fill = if (canCreate) LocalTabAccent.current else RpOff,
+                    textColor = if (canCreate) RpInk else RpOffText,
                     onClick = {
                         onCreateAndAdd(newName.trim())
                         onDismiss()
@@ -734,6 +731,10 @@ private fun CreateCookbookModal(
     var selectedKeys by remember { mutableStateOf(setOf<String>()) }
 
     AlertDialog(
+        containerColor = RpDialogContainer,
+        shape = RpDialogShape,
+        titleContentColor = RpInk,
+        textContentColor = RpInk,
         onDismissRequest = onDismiss,
         title = { Text("Create Cookbook", fontWeight = FontWeight.ExtraBold) },
         text = {
@@ -762,7 +763,7 @@ private fun CreateCookbookModal(
                                 .fillMaxWidth()
                                 .padding(bottom = 6.dp)
                                 .clip(shape)
-                                .background(if (selected) RpMustard else RpOff)
+                                .background(if (selected) LocalTabAccent.current else RpOff)
                                 .border(1.5.dp, if (selected) RpInk else RpOffBorder, shape)
                                 .clickable {
                                     selectedKeys = if (selected) selectedKeys - r.key else selectedKeys + r.key
@@ -782,10 +783,10 @@ private fun CreateCookbookModal(
             TextButton(
                 enabled = name.isNotBlank(),
                 onClick = { onCreate(name, desc, selectedKeys.toList()) }
-            ) { Text("Create", color = RpTomato, fontWeight = FontWeight.ExtraBold) }
+            ) { Text("Create", color = if (name.isNotBlank()) RpInk else RpOffText, fontWeight = FontWeight.ExtraBold) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text("Cancel", color = RpMuted) }
         }
     )
 }
@@ -814,8 +815,8 @@ private fun CookbookDetailModal(
         color = RpMint,
         onClose = onDismiss,
         actions = {
-            CookbookActionButton("Share", RpMustard, RpInk, onShareCookbook, Modifier.weight(1f))
-            CookbookActionButton("Delete", Color.White, RpTomato, onDeleteCookbook, Modifier.weight(1f), outline = RpTomato)
+            CookbookActionButton("Share", Color.White, RpInk, onShareCookbook, Modifier.weight(1f))
+            CookbookActionButton("Delete", RpInk, Color.White, onDeleteCookbook, Modifier.weight(1f), icon = LucideKind.Trash2)
         }
     ) {
         if (recipes.isEmpty()) {
@@ -841,8 +842,8 @@ private fun CookbookDetailModal(
         Spacer(Modifier.height(18.dp))
         CookbookActionButton(
             label = if (showAddMore) "Done adding" else "Add saved recipes",
-            fill = if (showAddMore) Color.White else RpTomato,
-            textColor = if (showAddMore) RpInk else Color.White,
+            fill = if (showAddMore) Color.White else LocalTabAccent.current,
+            textColor = RpInk,
             onClick = { showAddMore = !showAddMore },
             modifier = Modifier.fillMaxWidth(),
             icon = if (showAddMore) LucideKind.Check else LucideKind.Plus
@@ -875,7 +876,7 @@ private fun CookbookDetailModal(
                             modifier = Modifier.weight(1f)
                         )
                         Spacer(Modifier.width(8.dp))
-                        LucideIcon(if (inCookbook) LucideKind.Check else LucideKind.Plus, if (inCookbook) RpInk else RpTomato, 18.dp)
+                        LucideIcon(if (inCookbook) LucideKind.Trash2 else LucideKind.Plus, RpInk, 18.dp)
                     }
                 }
             }
@@ -904,14 +905,18 @@ private fun SwipeToDelete(onDelete: () -> Unit, content: @Composable (Modifier) 
                     .fillMaxHeight()
                     .width(80.dp)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(RpTomato)
+                    .background(RpInk)
                     .clickable {
                         offsetPx = 0f
                         onDelete()
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Text("Delete", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    LucideIcon(LucideKind.Trash2, Color.White, 22.dp)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Delete", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                }
             }
         }
         content(
