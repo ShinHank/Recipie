@@ -1,5 +1,6 @@
 package com.example.recipie
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -118,20 +119,21 @@ internal fun ResultsScreen(
             Spacer(Modifier.height(14.dp))
             Text(it, color = RpTomato, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
+        if (recipes.isNotEmpty() || isLoading) {
         Spacer(Modifier.height(20.dp))
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(56.dp)
                 .clip(RoundedCornerShape(28.dp))
-                .background(if (isLoading) RpMuted else RpInk)
+                .background(if (isLoading) RpMuted else RpTomato)
+                .border(2.dp, RpInk, RoundedCornerShape(28.dp))
                 .clickable(enabled = !isLoading) { onMore() },
             contentAlignment = Alignment.Center
         ) {
             Text(
                 when {
                     isLoading -> currentLoadingText
-                    recipes.isEmpty() -> "Try again"
                     dishName != null -> "Another version"
                     else -> "Generate more"
                 },
@@ -139,6 +141,7 @@ internal fun ResultsScreen(
                 fontSize = 16.sp,
                 fontWeight = FontWeight.ExtraBold
             )
+        }
         }
     }
 }

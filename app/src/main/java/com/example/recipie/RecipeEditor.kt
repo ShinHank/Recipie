@@ -150,7 +150,7 @@ internal fun RecipeEditor(
                     .weight(1f)
                     .height(52.dp)
                     .clip(shape)
-                    .background(if (canSave) RpInk else RpMuted)
+                    .background(if (canSave) RpTomato else RpMuted)
                     .clickable(enabled = canSave) {
                         onSave(
                             recipe.copy(

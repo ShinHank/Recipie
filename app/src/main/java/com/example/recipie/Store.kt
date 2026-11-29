@@ -111,6 +111,12 @@ class Store(context: Context) {
         prefs.edit().putString("custom_tastes", JSONArray(list).toString()).apply()
     }
 
+    fun loadMaxMinutes(): Int? = prefs.getInt("max_minutes", 0).takeIf { it > 0 }
+
+    fun saveMaxMinutes(minutes: Int?) {
+        prefs.edit().putInt("max_minutes", minutes ?: 0).apply()
+    }
+
     fun loadDifficulty(): String = prefs.getString("selected_difficulty", "Any") ?: "Any"
 
     fun saveDifficulty(diff: String) {
@@ -151,5 +157,16 @@ class Store(context: Context) {
             arr.put(JSONObject().put("name", it.name).put("bought", it.bought).put("recipeTitle", it.recipeTitle))
         }
         prefs.edit().putString("cart_items", arr.toString()).apply()
+    }
+
+    fun loadCookbooks(): List<Cookbook> = runCatching {
+        val arr = JSONArray(prefs.getString("cookbooks", "[]"))
+        (0 until arr.length()).map { Cookbook.fromJson(arr.getJSONObject(it)) }
+    }.getOrDefault(emptyList())
+
+    fun saveCookbooks(list: List<Cookbook>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(it.toJson()) }
+        prefs.edit().putString("cookbooks", arr.toString()).apply()
     }
 }

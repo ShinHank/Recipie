@@ -1,5 +1,6 @@
 package com.example.recipie
 
+import androidx.compose.runtime.CompositionLocalProvider
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.net.Uri
@@ -12,6 +13,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -58,6 +65,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RecipeApp() {
     val context = LocalContext.current
@@ -79,9 +87,11 @@ fun RecipeApp() {
     var customCuisines by remember { mutableStateOf(store.loadCustomCuisines()) }
     var maxIngredients by remember { mutableStateOf(store.loadMaxIngredients()) }
     var saved by remember { mutableStateOf(store.loadSavedRecipes()) }
+    var cookbooks by remember { mutableStateOf(store.loadCookbooks()) }
     var selectedTastes by remember { mutableStateOf(store.loadTastes()) }
     var customTastes by remember { mutableStateOf(store.loadCustomTastes()) }
     var difficulty by remember { mutableStateOf(store.loadDifficulty()) }
+    var maxMinutes by remember { mutableStateOf(store.loadMaxMinutes()) }
     var dietaryRestrictions by remember { mutableStateOf(store.loadRestrictions()) }
     var cart by remember { mutableStateOf(store.loadCart()) }
 
@@ -90,6 +100,7 @@ fun RecipeApp() {
 
     // ---- Community (Firestore)
     var community by remember { mutableStateOf<List<SharedRecipe>>(emptyList()) }
+    var sharedCookbooks by remember { mutableStateOf<List<SharedCookbook>>(emptyList()) }
     var communityLoading by remember { mutableStateOf(false) }
     var communityError by remember { mutableStateOf<String?>(null) }
     var communitySort by remember { mutableStateOf(CommunityRepo.Sort.NEWEST) }
@@ -139,6 +150,7 @@ fun RecipeApp() {
             try {
                 myUid = CommunityRepo.uid()
                 community = CommunityRepo.fetch(sort)
+                sharedCookbooks = CommunityRepo.fetchCookbooks(sort)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -147,6 +159,30 @@ fun RecipeApp() {
                 communityLoading = false
             }
         }
+    }
+
+    /** Bottom-tab navigation: each tab sits directly on top of Home so Back always returns Home. */
+    fun openTab(tab: NavTab) {
+        val target = when (tab) {
+            NavTab.Home -> Screen.Home
+            NavTab.Community -> Screen.Community
+            NavTab.Saved -> Screen.Saved
+            NavTab.Cart -> Screen.Cart
+        }
+        if (screenStack.last() == target) return
+        when (screenStack.last()) {
+            Screen.Results -> { job?.cancel(); isLoading = false }
+            Screen.Community -> { communityJob?.cancel(); communityLoading = false }
+            else -> Unit
+        }
+        screenStack = if (target == Screen.Home) listOf(Screen.Home) else listOf(Screen.Home, target)
+        if (target == Screen.Community) loadCommunity()
+    }
+
+    fun openAccount() {
+        authError = null
+        authInfo = null
+        navigateTo(Screen.Account)
     }
 
     fun publish(recipe: Recipe, name: String) {
@@ -196,6 +232,105 @@ fun RecipeApp() {
                 toast(CommunityRepo.message(e))
             }
         }
+    }
+
+    fun unshareCookbookById(id: String) {
+        scope.launch {
+            try {
+                CommunityRepo.unpublishCookbook(id)
+                sharedCookbooks = sharedCookbooks.filterNot { it.id == id }
+                toast("Cookbook removed from the community")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast(CommunityRepo.message(e))
+            }
+        }
+    }
+
+    fun saveCookbooksState(list: List<Cookbook>) {
+        cookbooks = list
+        store.saveCookbooks(list)
+    }
+
+    fun createCookbook(name: String, description: String = "", initialRecipeKeys: List<String> = emptyList()) {
+        val newCb = Cookbook(
+            name = name.trim(),
+            description = description.trim(),
+            recipeKeys = initialRecipeKeys.distinct()
+        )
+        saveCookbooksState(listOf(newCb) + cookbooks)
+        toast("Created cookbook \"${newCb.name}\"")
+    }
+
+    fun updateCookbook(updated: Cookbook) {
+        saveCookbooksState(cookbooks.map { if (it.id == updated.id) updated else it })
+    }
+
+    fun deleteCookbook(id: String) {
+        saveCookbooksState(cookbooks.filterNot { it.id == id })
+        toast("Deleted cookbook")
+    }
+
+    fun toggleRecipeInCookbook(cookbookId: String, recipeKey: String) {
+        val target = cookbooks.firstOrNull { it.id == cookbookId } ?: return
+        val newKeys = if (recipeKey in target.recipeKeys) {
+            target.recipeKeys.filterNot { it == recipeKey }
+        } else {
+            target.recipeKeys + recipeKey
+        }
+        updateCookbook(target.copy(recipeKeys = newKeys))
+    }
+
+    fun shareCookbook(cookbook: Cookbook) {
+        if (accountEmail == null) {
+            toast("Sign in to share cookbooks")
+            authError = null
+            authInfo = null
+            navigateTo(Screen.Account)
+            return
+        }
+        val name = accountName ?: authorName.ifBlank { null } ?: accountEmail?.substringBefore('@') ?: "Cook"
+        val recipesInCookbook = saved.filter { it.key in cookbook.recipeKeys }
+        if (recipesInCookbook.isEmpty()) {
+            toast("Cookbook has no recipes to share")
+            return
+        }
+        scope.launch {
+            try {
+                CommunityRepo.publishCookbook(cookbook, recipesInCookbook, name)
+                toast("Shared cookbook \"${cookbook.name}\" with community!")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast(CommunityRepo.message(e))
+            }
+        }
+    }
+
+    fun importSharedCookbook(sharedCb: SharedCookbook) {
+        val keys = sharedCb.recipes.map { it.key }.toSet()
+        if (cookbooks.any { it.name == sharedCb.name && it.recipeKeys.toSet() == keys }) {
+            toast("You already saved \"${sharedCb.name}\"")
+            return
+        }
+        var newSaved = saved
+        sharedCb.recipes.forEach { r ->
+            if (newSaved.none { it.key == r.key }) {
+                newSaved = listOf(r) + newSaved
+            }
+        }
+        saved = newSaved
+        store.saveSavedRecipes(saved)
+
+        val cb = Cookbook(
+            name = sharedCb.name,
+            description = sharedCb.description,
+            recipeKeys = sharedCb.recipes.map { it.key }
+        )
+        saveCookbooksState(listOf(cb) + cookbooks)
+        scope.launch { runCatching { CommunityRepo.registerCookbookSave(sharedCb.id) } }
+        toast("Imported \"${sharedCb.name}\" to your cookbooks!")
     }
 
     fun setMaxIngredients(value: Int) {
@@ -253,6 +388,14 @@ fun RecipeApp() {
         } else {
             updatePantry(pantry.map { it.copy(on = false) })
         }
+    }
+
+    fun movePantry(from: Int, to: Int) {
+        if (from !in pantry.indices || to !in pantry.indices || from == to) return
+        val list = pantry.toMutableList()
+        val item = list.removeAt(from)
+        list.add(to, item)
+        updatePantry(list)
     }
 
     fun updateCart(list: List<CartItem>) {
@@ -340,6 +483,11 @@ fun RecipeApp() {
     fun setDifficulty(diff: String) {
         difficulty = diff
         store.saveDifficulty(diff)
+    }
+
+    fun setMaxMinutes(minutes: Int?) {
+        maxMinutes = minutes
+        store.saveMaxMinutes(minutes)
     }
 
     fun toggleTaste(name: String) {
@@ -583,7 +731,7 @@ fun RecipeApp() {
         }
         if (blockedUntil > System.currentTimeMillis()) {
             error = "Free daily AI limit reached. It resets around ${RecipeAi.clock(blockedUntil)}. " +
-                    "Saved recipes and web search still work."
+                    "Saved recipes still work."
             return
         }
         job?.cancel()
@@ -628,7 +776,7 @@ fun RecipeApp() {
         val chosenCuisine = cuisine
         val tastesSig = selectedTastes.sorted().joinToString("&")
         val restrSig = activeRestrictions.sorted().joinToString(",")
-        val sig = (chosenIngredients.sortedBy { it.lowercase(Locale.ROOT) }.joinToString(",") + "|" + chosenCuisine + "|" + maxIngredients + "|" + difficulty + "|" + tastesSig + "|" + restrSig)
+        val sig = (chosenIngredients.sortedBy { it.lowercase(Locale.ROOT) }.joinToString(",") + "|" + chosenCuisine + "|" + maxIngredients + "|" + difficulty + "|" + (maxMinutes ?: 0) + "|" + tastesSig + "|" + restrSig)
             .lowercase(Locale.ROOT)
 
         // Same ingredients + cuisine as the batch we already have: show it, spend no request.
@@ -640,7 +788,7 @@ fun RecipeApp() {
         // Known to be over the daily limit: don't send requests that are certain to fail.
         if (blockedUntil > System.currentTimeMillis()) {
             error = "Free daily AI limit reached. It resets around ${RecipeAi.clock(blockedUntil)}. " +
-                    "Saved recipes and web search still work."
+                    "Saved recipes still work."
             return
         }
 
@@ -654,7 +802,7 @@ fun RecipeApp() {
         val avoidTitles = recipes.map { it.title }
         job = scope.launch {
             try {
-                val batch = RecipeAi.generate(chosenIngredients, chosenCuisine, angles, avoidTitles, maxIngredients, selectedTastes, difficulty, activeRestrictions)
+                val batch = RecipeAi.generate(chosenIngredients, chosenCuisine, angles, avoidTitles, maxIngredients, selectedTastes, difficulty, activeRestrictions, maxMinutes)
                 recipes = recipes + batch.filter { r -> recipes.none { it.key == r.key } }
                 lastSig = sig
                 store.saveLastBatch(sig, recipes)
@@ -671,25 +819,6 @@ fun RecipeApp() {
             } finally {
                 isLoading = false
             }
-        }
-    }
-
-    fun searchWeb() {
-        if (input.isNotBlank()) addIngredients(input)
-        val names = pantry.filter { it.on }.map { it.name }
-        if (names.isEmpty()) {
-            error = "Switch on ingredients before searching."
-            return
-        }
-        val cuisinePart = if (cuisine == "Any") "" else "$cuisine "
-        val query = Uri.encode("${cuisinePart}recipes with ${names.joinToString(" ")}")
-        try {
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=$query"))
-                    .addCategory(Intent.CATEGORY_BROWSABLE)
-            )
-        } catch (e: Exception) {
-            error = "Couldn't open a browser."
         }
     }
 
@@ -725,12 +854,23 @@ fun RecipeApp() {
         )
     }
 
-    Box(
+    var showTutorial by remember { mutableStateOf(false) }
+    if (showTutorial) TutorialDialog { showTutorial = false }
+
+    val showNav = screen in listOf(Screen.Home, Screen.Community, Screen.Saved, Screen.Cart) && !WindowInsets.isImeVisible
+    CompositionLocalProvider(LocalOpenTutorial provides { showTutorial = true }) {
+    Column(
         Modifier
             .fillMaxSize()
             .background(RpCream)
             .imePadding()
     ) {
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .then(if (showNav) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)
+        ) {
         when (screen) {
             Screen.Cart -> CartScreen(
                 cart = cart,
@@ -738,6 +878,9 @@ fun RecipeApp() {
                 onRemoveItem = { removeCartItem(it) },
                 onClearBought = { clearBoughtCartItems() },
                 onAddItem = { name -> updateCart(cart + CartItem(name = name, bought = false, recipeTitle = "Custom")) },
+                signedIn = accountEmail != null,
+                accountName = accountName,
+                onOpenAccount = { openAccount() },
                 onBack = { popBack() }
             )
             Screen.Results -> ResultsScreen(
@@ -757,6 +900,7 @@ fun RecipeApp() {
             )
             Screen.Saved -> SavedScreen(
                 saved = saved,
+                cookbooks = cookbooks,
                 activeKitchen = active,
                 onAddToCart = { addToCart(it) },
                 sharedKeys = sharedMap.keys,
@@ -764,6 +908,14 @@ fun RecipeApp() {
                 onUnshare = { r -> sharedMap[r.key]?.let { unshareById(it) } },
                 onDelete = { toggleSave(it) },
                 onEdit = { old, new -> editSaved(old, new) },
+                onCreateCookbook = { name, desc, keys -> createCookbook(name, desc, keys) },
+                onUpdateCookbook = { updateCookbook(it) },
+                onDeleteCookbook = { deleteCookbook(it) },
+                onShareCookbook = { shareCookbook(it) },
+                onToggleRecipeInCookbook = { cbId, key -> toggleRecipeInCookbook(cbId, key) },
+                signedIn = accountEmail != null,
+                accountName = accountName,
+                onOpenAccount = { openAccount() },
                 onBack = { popBack() }
             )
             Screen.Account -> AccountScreen(
@@ -781,6 +933,8 @@ fun RecipeApp() {
             )
             Screen.Community -> CommunityScreen(
                 items = community,
+                sharedCookbooks = sharedCookbooks,
+                cookbooks = cookbooks,
                 myUid = myUid,
                 saved = saved,
                 pantry = active,
@@ -790,14 +944,13 @@ fun RecipeApp() {
                 onSort = { communitySort = it; loadCommunity(it) },
                 onRefresh = { loadCommunity() },
                 signedIn = accountEmail != null,
-                onAccount = {
-                    authError = null
-                    authInfo = null
-                    navigateTo(Screen.Account)
-                },
+                accountName = accountName,
+                onAccount = { openAccount() },
                 onSave = { saveFromCommunity(it) },
+                onSaveCookbook = { importSharedCookbook(it) },
                 onAddToCart = { addToCart(it) },
                 onUnshare = { unshareById(it.id) },
+                onUnshareCookbook = { unshareCookbookById(it.id) },
                 onBack = { popBack() }
             )
             Screen.Home -> HomeScreen(
@@ -809,6 +962,7 @@ fun RecipeApp() {
                 onRemove = { removeIngredient(it) },
                 onRemoveMany = { removeIngredients(it) },
                 onSetAll = { setAllIngredients(it) },
+                onReorderPantry = { from, to -> movePantry(from, to) },
                 cuisine = cuisine,
                 onCuisine = { cuisine = it },
                 customCuisines = customCuisines,
@@ -823,6 +977,8 @@ fun RecipeApp() {
                 onRemoveTaste = { removeCustomTaste(it) },
                 difficulty = difficulty,
                 onDifficulty = { setDifficulty(it) },
+                maxMinutes = maxMinutes,
+                onMaxMinutes = { setMaxMinutes(it) },
                 dietaryRestrictions = dietaryRestrictions,
                 activeRestrictions = activeRestrictions,
                 onAddRestriction = { addRestriction(it) },
@@ -845,9 +1001,24 @@ fun RecipeApp() {
                 isLoading = isLoading,
                 error = error,
                 onFind = { generate() },
-                onCookDish = { cookDish(it) },
-                onWeb = { searchWeb() }
+                onCookDish = { cookDish(it) }
             )
         }
+        }
+        if (showNav) {
+            BottomNavBar(
+                selected = when (screen) {
+                    Screen.Community -> NavTab.Community
+                    Screen.Saved -> NavTab.Saved
+                    Screen.Cart -> NavTab.Cart
+                    else -> NavTab.Home
+                },
+                badges = mapOf(
+                    NavTab.Cart to cart.count { !it.bought }
+                ),
+                onSelect = { openTab(it) }
+            )
+        }
+    }
     }
 }
