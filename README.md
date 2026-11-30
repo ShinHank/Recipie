@@ -35,22 +35,32 @@ Recipie has four main pages, all one tap away from the bottom bar. Each page has
   <tr>
     <td align="center" valign="top" width="25%">
       <b>🏠 Home</b><br />
-      <sub>Your pantry. Add what's in the fridge, switch ingredients on for tonight, then tap <i>Find recipes</i> or <i>Cook a specific dish</i>.</sub><br /><br />
-      <img src="docs/screenshots/home.jpg" alt="Home page showing the pantry and the Find recipes button" width="100%" />
+      <sub>Your pantry. Add what's in the fridge, switch ingredients on for tonight, then tap <i>Find recipes</i> or <i>Cook a specific dish</i>.</sub>
     </td>
     <td align="center" valign="top" width="25%">
       <b>🌍 Community</b><br />
-      <sub>Recipes and cookbooks shared by other cooks. Sort by newest or most saved, and save the ones you like.</sub><br /><br />
-      <img src="docs/screenshots/community.jpg" alt="Community page showing shared recipes" width="100%" />
+      <sub>Recipes and cookbooks shared by other cooks. Sort by newest or most saved, and save the ones you like.</sub>
     </td>
     <td align="center" valign="top" width="25%">
       <b>🔖 Saved</b><br />
-      <sub>Your recipes and cookbooks, all in one place. Search, filter, share, or edit any of them.</sub><br /><br />
-      <img src="docs/screenshots/saved.jpg" alt="Saved page showing saved recipes" width="100%" />
+      <sub>Your recipes and cookbooks, all in one place. Search, filter, share, or edit any of them.</sub>
     </td>
     <td align="center" valign="top" width="25%">
       <b>🛒 Shopping</b><br />
-      <sub>Missing ingredients land here, labeled with the recipe they're for. Tick them off as you buy.</sub><br /><br />
+      <sub>Missing ingredients land here, labeled with the recipe they're for. Tick them off as you buy.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/screenshots/home.jpg" alt="Home page showing the pantry and the Find recipes button" width="100%" />
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/screenshots/community.jpg" alt="Community page showing shared recipes" width="100%" />
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/screenshots/saved.jpg" alt="Saved page showing saved recipes" width="100%" />
+    </td>
+    <td align="center" valign="top">
       <img src="docs/screenshots/shopping.jpg" alt="Shopping page showing a list of ingredients to buy" width="100%" />
     </td>
   </tr>
@@ -64,24 +74,31 @@ Recipie has four main pages, all one tap away from the bottom bar. Each page has
   <tr>
     <td align="center" valign="top" width="33%">
       <b>💡 Ideas for tonight</b><br />
-      <sub>Gemini builds recipes around what you have. The top pick shows how many of your ingredients it uses, and <i>Generate more</i> brings fresh ideas.</sub><br /><br />
-      <img src="docs/screenshots/ideas-for-tonight.jpg" alt="Ideas for tonight screen with a top pick recipe" width="100%" />
+      <sub>Gemini builds recipes around what you have. The top pick shows how many of your ingredients it uses, and <i>Generate more</i> brings fresh ideas.</sub>
     </td>
     <td align="center" valign="top" width="33%">
       <b>✏️ Edit or write your own</b><br />
-      <sub>Tweak a saved recipe or create one from scratch: title, time, difficulty, cuisine, and ingredients.</sub><br /><br />
-      <img src="docs/screenshots/edit-recipe.jpg" alt="Edit recipe screen" width="100%" />
+      <sub>Tweak a saved recipe or create one from scratch: title, time, difficulty, cuisine, and ingredients.</sub>
     </td>
     <td align="center" valign="top" width="33%">
       <b>📚 Cookbooks</b><br />
-      <sub>Group your saved recipes into cookbooks, like playlists for dinner. Share a whole cookbook with the community.</sub><br /><br />
+      <sub>Group your saved recipes into cookbooks, like playlists for dinner. Share a whole cookbook with the community.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/screenshots/ideas-for-tonight.jpg" alt="Ideas for tonight screen with a top pick recipe" width="100%" />
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/screenshots/edit-recipe.jpg" alt="Edit recipe screen" width="100%" />
+    </td>
+    <td align="center" valign="top">
       <img src="docs/screenshots/create-cookbook.jpg" alt="Create cookbook dialog" width="100%" />
     </td>
   </tr>
 </table>
 
 > 🚫 **Heads up on the Home page:** ingredients you've marked as dietary restrictions (like the squid above) show a no-entry icon and are kept out of every recipe.
-
 ---
 
 ## ✨ Everything You Can Do
