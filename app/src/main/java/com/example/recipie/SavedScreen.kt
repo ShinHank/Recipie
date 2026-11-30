@@ -62,6 +62,7 @@ internal fun SavedScreen(
     activeKitchen: List<String>,
     onAddToCart: (Recipe) -> Unit,
     sharedKeys: Set<String>,
+    communityKeys: Set<String> = emptySet(),
     onShare: (Recipe) -> Unit,
     onUnshare: (Recipe) -> Unit,
     onDelete: (Recipe) -> Unit,
@@ -89,6 +90,7 @@ internal fun SavedScreen(
             activeKitchen = activeKitchen,
             onAddToCart = onAddToCart,
             sharedKeys = sharedKeys,
+            communityKeys = communityKeys,
             onShare = onShare,
             onUnshare = onUnshare,
             onDelete = onDelete,
@@ -162,6 +164,35 @@ internal fun SavedScreen(
     }
 }
 
+private enum class RecipeSort(val label: String) {
+    RECENT("Recently saved"), AZ("A–Z"), QUICKEST("Quickest"), EASIEST("Easiest"), READY("Most on hand")
+}
+
+private enum class CookbookSort(val label: String) {
+    RECENT("Newest"), AZ("A–Z"), MOST("Most recipes")
+}
+
+/** Sort button shown next to Filter / New cookbook. */
+@Composable
+private fun SortButton(label: String, active: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        Modifier
+            .height(42.dp)
+            .clip(shape)
+            .background(if (active) LocalTabAccent.current else Color.White)
+            .border(2.dp, RpInk, shape)
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            LucideIcon(LucideKind.ArrowUpDown, RpInk, 18.dp)
+            Text(label, color = RpInk, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SavedList(
@@ -170,6 +201,7 @@ private fun SavedList(
     activeKitchen: List<String>,
     onAddToCart: (Recipe) -> Unit,
     sharedKeys: Set<String>,
+    communityKeys: Set<String> = emptySet(),
     onShare: (Recipe) -> Unit,
     onUnshare: (Recipe) -> Unit,
     onDelete: (Recipe) -> Unit,
@@ -194,6 +226,9 @@ private fun SavedList(
     var timeFilter by remember { mutableStateOf<Int?>(null) }
     var readyOnly by remember { mutableStateOf(false) }
     var showFilters by remember { mutableStateOf(false) }
+    var recipeSort by remember { mutableStateOf(RecipeSort.RECENT) }
+    var cookbookSort by remember { mutableStateOf(CookbookSort.RECENT) }
+    var showSort by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Recipe?>(null) }
 
     // Cookbook dialog states
@@ -267,12 +302,29 @@ private fun SavedList(
                         r.title.contains(q, ignoreCase = true) ||
                         r.cuisine.contains(q, ignoreCase = true) ||
                         r.ingredients.any { it.contains(q, ignoreCase = true) })
+    }.let { list ->
+        fun rank(d: String) = when (d.lowercase()) { "easy" -> 0; "medium" -> 1; "hard" -> 2; else -> 3 }
+        when (recipeSort) {
+            RecipeSort.RECENT -> list
+            RecipeSort.AZ -> list.sortedBy { it.title.lowercase() }
+            RecipeSort.QUICKEST -> list.sortedBy { minutesOf(it.time) ?: Int.MAX_VALUE }
+            RecipeSort.EASIEST -> list.sortedBy { rank(it.difficulty) }
+            RecipeSort.READY -> list.sortedByDescending { r ->
+                if (r.ingredients.isEmpty()) 0f else matchCount(r, activeKitchen).toFloat() / r.ingredients.size
+            }
+        }
     }
 
     val filteredCookbooks = cookbooks.filter { cb ->
         q.isEmpty() ||
                 cb.name.contains(q, ignoreCase = true) ||
                 cb.description.contains(q, ignoreCase = true)
+    }.let { list ->
+        when (cookbookSort) {
+            CookbookSort.RECENT -> list.sortedByDescending { it.createdAt }
+            CookbookSort.AZ -> list.sortedBy { it.name.lowercase() }
+            CookbookSort.MOST -> list.sortedByDescending { cb -> cb.recipeKeys.count { k -> saved.any { it.key == k } } }
+        }
     }
 
     Column(
@@ -340,6 +392,7 @@ private fun SavedList(
             )
             Spacer(Modifier.height(10.dp))
             val fShape = RoundedCornerShape(18.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
                 Modifier
                     .height(42.dp)
@@ -359,6 +412,23 @@ private fun SavedList(
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1
                     )
+                }
+            }
+            SortButton(
+                label = if (recipeSort == RecipeSort.RECENT) "Sort" else "Sort · ${recipeSort.label}",
+                active = showSort || recipeSort != RecipeSort.RECENT,
+                onClick = { showSort = !showSort }
+            )
+            }
+            if (showSort) {
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    RecipeSort.values().forEach { o ->
+                        CuisineChip(o.label, recipeSort == o, { recipeSort = o; showSort = false }, selectedColor = RpMint)
+                    }
                 }
             }
 
@@ -474,9 +544,18 @@ private fun SavedList(
                             selectionMode = picked.isNotEmpty(),
                             selected = recipe.key in picked,
                             onToggleSelect = { onTogglePicked(recipe.key) },
-                            secondaryLabel = if (recipe.key in sharedKeys) "Unshare" else "Share",
+                            // Recipes copied from the community can't be shared again.
+                            secondaryLabel = when {
+                                recipe.key in communityKeys -> null
+                                recipe.key in sharedKeys -> "Unshare"
+                                else -> "Share"
+                            },
                             onSecondary = { if (recipe.key in sharedKeys) onUnshare(recipe) else onShare(recipe) },
-                            byline = if (recipe.key in sharedKeys) "Shared with community" else null,
+                            byline = when {
+                                recipe.key in communityKeys -> "From the community"
+                                recipe.key in sharedKeys -> "Shared with community"
+                                else -> null
+                            },
                             shared = recipe.key in sharedKeys,
                             modifier = mod
                         )
@@ -492,6 +571,7 @@ private fun SavedList(
             )
             Spacer(Modifier.height(10.dp))
             val btnShape = RoundedCornerShape(18.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
                 Modifier
                     .height(42.dp)
@@ -505,6 +585,23 @@ private fun SavedList(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     LucideIcon(LucideKind.Plus, RpInk, 16.dp)
                     Text("New cookbook", color = RpInk, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+            SortButton(
+                label = if (cookbookSort == CookbookSort.RECENT) "Sort" else "Sort · ${cookbookSort.label}",
+                active = showSort || cookbookSort != CookbookSort.RECENT,
+                onClick = { showSort = !showSort }
+            )
+            }
+            if (showSort) {
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CookbookSort.values().forEach { o ->
+                        CuisineChip(o.label, cookbookSort == o, { cookbookSort = o; showSort = false }, selectedColor = RpMint)
+                    }
                 }
             }
 
@@ -573,7 +670,9 @@ private fun SavedList(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val pillShape = RoundedCornerShape(20.dp)
-                            Box(
+                            if (cb.fromCommunity) {
+                                Text("From the community", color = RpMuted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            } else Box(
                                 Modifier
                                     .weight(1f)
                                     .height(44.dp)
@@ -698,7 +797,7 @@ private fun AddToCookbookModal(
                                     .border(2.dp, if (inCookbook) RpInk else RpOffBorder, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (inCookbook) LucideIcon(LucideKind.Trash2, Color.White, 14.dp)
+                                if (inCookbook) LucideIcon(LucideKind.Check, Color.White, 14.dp)
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
@@ -797,24 +896,11 @@ private fun CreateCookbookModal(
                     Spacer(Modifier.height(8.dp))
                     savedRecipes.forEach { r ->
                         val selected = r.key in selectedKeys
-                        val shape = RoundedCornerShape(14.dp)
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 6.dp)
-                                .clip(shape)
-                                .background(if (selected) LocalTabAccent.current else RpOff)
-                                .border(1.5.dp, if (selected) RpInk else RpOffBorder, shape)
-                                .clickable {
-                                    selectedKeys = if (selected) selectedKeys - r.key else selectedKeys + r.key
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(r.title, color = RpInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            LucideIcon(if (selected) LucideKind.Check else LucideKind.Plus, RpInk, 16.dp)
-                        }
+                        RecipePickRow(
+                            title = r.title,
+                            selected = selected,
+                            onClick = { selectedKeys = if (selected) selectedKeys - r.key else selectedKeys + r.key }
+                        )
                     }
                 }
             }
@@ -887,12 +973,14 @@ private fun CookbookDetailModal(
     CookbookScaffold(
         title = cookbook.name,
         description = cookbook.description,
-        meta = "${recipes.size} ${if (recipes.size == 1) "recipe" else "recipes"}",
+        meta = "${recipes.size} ${if (recipes.size == 1) "recipe" else "recipes"}" + if (cookbook.fromCommunity) " · From the community" else "",
         color = RpMint,
         onClose = onDismiss,
         onEdit = { showEdit = true },
         actions = {
-            CookbookActionButton("Share", Color.White, RpInk, onShareCookbook, Modifier.weight(1f))
+            if (!cookbook.fromCommunity) {
+                CookbookActionButton("Share", Color.White, RpInk, onShareCookbook, Modifier.weight(1f))
+            }
             CookbookActionButton("Delete", RpTomato, Color.White, onDeleteCookbook, Modifier.weight(1f), icon = LucideKind.Trash2)
         }
     ) {
@@ -932,32 +1020,57 @@ private fun CookbookDetailModal(
                 Text("No saved recipes available.", fontSize = 13.sp, color = RpMuted)
             } else {
                 allSavedRecipes.forEach { r ->
-                    val inCookbook = r.key in cookbook.recipeKeys
-                    val shape = RoundedCornerShape(16.dp)
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp)
-                            .clip(shape)
-                            .background(if (inCookbook) RpMint else Color.White)
-                            .border(1.5.dp, RpInk, shape)
-                            .clickable { onToggleRecipeInCookbook(r.key) }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            r.title,
-                            color = RpInk,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        LucideIcon(if (inCookbook) LucideKind.Trash2 else LucideKind.Plus, RpInk, 18.dp)
-                    }
+                    RecipePickRow(
+                        title = r.title,
+                        selected = r.key in cookbook.recipeKeys,
+                        onClick = { onToggleRecipeInCookbook(r.key) }
+                    )
                 }
             }
         }
+    }
+}
+
+/**
+ * One selectable recipe in a "pick recipes" list. Every row has the same layout whatever the title length:
+ * round check marker on the left, title (wrapping up to 2 lines) in the middle, so nothing gets pushed out.
+ */
+@Composable
+private fun RecipePickRow(title: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 6.dp)
+            .heightIn(min = 48.dp)
+            .clip(shape)
+            .background(if (selected) LocalTabAccent.current else Color.White)
+            .border(if (selected) 2.dp else 1.5.dp, if (selected) RpInk else RpOffBorder, shape)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(if (selected) RpInk else Color.Transparent)
+                .border(2.dp, if (selected) RpInk else RpOffBorder, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) LucideIcon(LucideKind.Check, Color.White, 14.dp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            title,
+            color = RpInk,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 

@@ -6,6 +6,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.Image
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -589,7 +597,12 @@ internal fun TutorialDialog(current: NavTab, onDismiss: () -> Unit) {
     }
 }
 
-/** Full-screen cookbook layout: coloured header (title, meta, actions) over a scrolling body. */
+/**
+ * Full-screen cookbook layout: coloured header (title, meta, actions) over a scrolling body.
+ *
+ * The header collapses to a compact bar as soon as the list is scrolled, and only grows back to full size
+ * once the list is back at the very top (collapsing-toolbar behaviour driven by nested scroll).
+ */
 @Composable
 internal fun CookbookScaffold(
     title: String,
@@ -605,16 +618,48 @@ internal fun CookbookScaffold(
         onDismissRequest = onClose,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        // How many px of the expandable header block are currently hidden (0 = fully expanded).
+        var collapsePx by remember { mutableStateOf(0f) }
+        var fullPx by remember { mutableStateOf(0f) }
+        val connection = remember {
+            object : NestedScrollConnection {
+                // Scrolling the list up: shrink the header first, then let the list move.
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (available.y >= 0f) return Offset.Zero
+                    val next = (collapsePx - available.y).coerceIn(0f, fullPx)
+                    val used = next - collapsePx
+                    collapsePx = next
+                    return Offset(0f, -used)
+                }
+
+                // Scrolling the list down: the header only grows once the list has nothing left to scroll (top).
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    if (available.y <= 0f) return Offset.Zero
+                    val next = (collapsePx - available.y).coerceIn(0f, fullPx)
+                    val used = collapsePx - next
+                    collapsePx = next
+                    return Offset(0f, used)
+                }
+            }
+        }
+        val expanded = if (fullPx > 0f) 1f - (collapsePx / fullPx).coerceIn(0f, 1f) else 1f
+
         Column(
             Modifier
                 .fillMaxSize()
                 .background(RpCream)
+                .nestedScroll(connection)
         ) {
             Column(
                 Modifier
                     .fillMaxWidth()
                     .background(color, RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
-                    .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 22.dp)
+                    .padding(
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = 18.dp,
+                        bottom = (14 + 8 * expanded).dp
+                    )
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val tile = RoundedCornerShape(16.dp)
@@ -626,34 +671,61 @@ internal fun CookbookScaffold(
                             .border(2.dp, RpInk, tile),
                         contentAlignment = Alignment.Center
                     ) { LucideIcon(LucideKind.BookOpen, RpInk, 24.dp) }
-                    Spacer(Modifier.weight(1f))
+                    // Compact title fades in as the header shrinks.
+                    Text(
+                        title,
+                        color = RpInk,
+                        fontSize = 20.sp,
+                        letterSpacing = (-0.5).sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 12.dp)
+                            .graphicsLayer { alpha = (1f - expanded * 1.6f).coerceIn(0f, 1f) }
+                    )
                     if (onEdit != null) {
                         IconPill(LucideKind.Pencil, "Edit cookbook", onEdit)
                         Spacer(Modifier.width(8.dp))
                     }
                     IconPill(LucideKind.X, "Close", onClose)
                 }
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    title,
-                    color = RpInk,
-                    fontSize = 30.sp,
-                    lineHeight = 32.sp,
-                    letterSpacing = (-1).sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                if (description.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(description, color = RpInk.copy(alpha = 0.75f), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                // Expandable part: big title, description, meta and actions.
+                Box(
+                    Modifier
+                        .clipToBounds()
+                        .layout { measurable, constraints ->
+                            val p = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+                            val h = (p.height - collapsePx).coerceIn(0f, p.height.toFloat()).roundToInt()
+                            layout(p.width, h) { p.placeRelative(0, 0) }
+                        }
+                        .graphicsLayer { alpha = ((expanded - 0.1f) / 0.6f).coerceIn(0f, 1f) }
+                ) {
+                    Column(Modifier.onSizeChanged { fullPx = it.height.toFloat() }) {
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            title,
+                            color = RpInk,
+                            fontSize = 30.sp,
+                            lineHeight = 32.sp,
+                            letterSpacing = (-1).sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        if (description.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(description, color = RpInk.copy(alpha = 0.75f), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(meta, color = RpInk.copy(alpha = 0.75f), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                        Spacer(Modifier.height(16.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            content = actions
+                        )
+                    }
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(meta, color = RpInk.copy(alpha = 0.75f), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    content = actions
-                )
             }
             Column(
                 Modifier

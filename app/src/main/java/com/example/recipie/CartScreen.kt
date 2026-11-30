@@ -45,6 +45,7 @@ internal fun CartScreen(
     onToggleBought: (CartItem) -> Unit,
     onRemoveItem: (CartItem) -> Unit,
     onClearBought: () -> Unit,
+    onSetAllBought: (Boolean) -> Unit = {},
     onAddItem: (String) -> Unit,
     signedIn: Boolean = false,
     accountName: String? = null,
@@ -142,6 +143,36 @@ internal fun CartScreen(
                     )
                 }
             } else {
+                // Select all: ticks every item as bought; when everything is ticked it unticks them all.
+                val allBought = boughtCount == cart.size
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                        .clickable { onSetAllBought(!allBought) }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(if (allBought) RpGreen else Color.Transparent)
+                            .border(2.dp, RpInk, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (allBought) LucideIcon(LucideKind.Check, Color.White, 15.dp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        if (allBought) "Unselect all" else "Select all",
+                        color = RpInk,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text("$boughtCount of ${cart.size}", color = RpMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
                 cart.forEach { item ->
                     val shape = RoundedCornerShape(22.dp)
                     Row(

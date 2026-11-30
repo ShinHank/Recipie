@@ -119,6 +119,8 @@ fun RecipeApp() {
     var communityJob by remember { mutableStateOf<Job?>(null) }
     var myUid by remember { mutableStateOf<String?>(null) }
     var sharedMap by remember { mutableStateOf(store.loadShared()) }
+    // Saved recipes that were copied from other people's community posts: never shareable again.
+    var communityKeys by remember { mutableStateOf(store.loadCommunityKeys()) }
     var authorName by remember { mutableStateOf(store.loadAuthorName()) }
     var pendingShare by remember { mutableStateOf<Recipe?>(null) }
     var nameInput by remember { mutableStateOf("") }
@@ -197,9 +199,21 @@ fun RecipeApp() {
         navigateTo(Screen.Account)
     }
 
+    fun updateCommunityKeys(keys: Set<String>) {
+        communityKeys = keys
+        store.saveCommunityKeys(keys)
+    }
+
     fun publish(recipe: Recipe, name: String) {
         scope.launch {
             try {
+                // Never publish a recipe that somebody else already has in the community.
+                val uid = CommunityRepo.uid()
+                val live = runCatching { CommunityRepo.fetch(CommunityRepo.Sort.NEWEST) }.getOrDefault(community)
+                if (live.any { it.recipe.key == recipe.key && it.authorId != uid }) {
+                    toast("This recipe is already in the community")
+                    return@launch
+                }
                 val id = CommunityRepo.publish(recipe, name)
                 sharedMap = sharedMap + (recipe.key to id)
                 store.saveShared(sharedMap)
@@ -213,6 +227,10 @@ fun RecipeApp() {
     }
 
     fun shareRecipe(recipe: Recipe) {
+        if (recipe.key in communityKeys) {
+            toast("This recipe came from the community, so it can't be shared again")
+            return
+        }
         if (accountEmail == null) {
             toast("Sign in to share recipes")
             shareAfterAuth = recipe
@@ -308,8 +326,23 @@ fun RecipeApp() {
             toast("Cookbook has no recipes to share")
             return
         }
+        if (cookbook.fromCommunity) {
+            toast("This cookbook came from the community, so it can't be shared again")
+            return
+        }
+        if (recipesInCookbook.any { it.key in communityKeys }) {
+            toast("This cookbook has recipes from the community, so it can't be shared")
+            return
+        }
         scope.launch {
             try {
+                val uid = CommunityRepo.uid()
+                val keys = recipesInCookbook.map { it.key }.toSet()
+                val live = runCatching { CommunityRepo.fetchCookbooks(CommunityRepo.Sort.NEWEST) }.getOrDefault(sharedCookbooks)
+                if (live.any { it.authorId != uid && it.recipes.map { r -> r.key }.toSet() == keys }) {
+                    toast("A cookbook with these recipes is already in the community")
+                    return@launch
+                }
                 CommunityRepo.publishCookbook(cookbook, recipesInCookbook, name)
                 toast("Shared cookbook \"${cookbook.name}\" with community!")
             } catch (e: CancellationException) {
@@ -327,18 +360,22 @@ fun RecipeApp() {
             return
         }
         var newSaved = saved
+        var newKeys = communityKeys
         sharedCb.recipes.forEach { r ->
             if (newSaved.none { it.key == r.key }) {
                 newSaved = listOf(r) + newSaved
+                if (sharedCb.authorId != myUid) newKeys = newKeys + r.key
             }
         }
         saved = newSaved
         store.saveSavedRecipes(saved)
+        updateCommunityKeys(newKeys)
 
         val cb = Cookbook(
             name = sharedCb.name,
             description = sharedCb.description,
-            recipeKeys = sharedCb.recipes.map { it.key }
+            recipeKeys = sharedCb.recipes.map { it.key },
+            fromCommunity = sharedCb.authorId != myUid
         )
         saveCookbooksState(listOf(cb) + cookbooks)
         scope.launch { runCatching { CommunityRepo.registerCookbookSave(sharedCb.id) } }
@@ -685,6 +722,7 @@ fun RecipeApp() {
             listOf(recipe) + saved
         }
         store.saveSavedRecipes(saved)
+        if (saved.none { it.key == recipe.key } && recipe.key in communityKeys) updateCommunityKeys(communityKeys - recipe.key)
     }
 
     fun editSaved(old: Recipe, new: Recipe) {
@@ -697,6 +735,7 @@ fun RecipeApp() {
             }
         }
         store.saveSavedRecipes(saved)
+        if (old.key != new.key && old.key in communityKeys) updateCommunityKeys(communityKeys - old.key + new.key)
         if (old.key != new.key) {
             sharedMap[old.key]?.let { id ->
                 sharedMap = sharedMap - old.key + (new.key to id)
@@ -708,6 +747,7 @@ fun RecipeApp() {
     fun saveFromCommunity(item: SharedRecipe) {
         val wasSaved = saved.any { it.key == item.recipe.key }
         toggleSave(item.recipe)
+        if (!wasSaved && item.authorId != myUid) updateCommunityKeys(communityKeys + item.recipe.key)
         // Count a save once per device per recipe, never for your own recipe.
         if (!wasSaved && item.authorId != myUid && item.id !in store.loadCountedSaves()) {
             store.addCountedSave(item.id)
@@ -878,9 +918,22 @@ fun RecipeApp() {
     val showNav = isTabScreen && navVisible
     val navProgress by androidx.compose.animation.core.animateFloatAsState(if (showNav) 1f else 0f, label = "nav")
     val navScrollConnection = remember(screen) {
+        // Approximate distance scrolled from the top of the current screen (px). At the very top the bar always shows.
+        val scrolled = floatArrayOf(0f)
+        val topSlop = 8f
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y > 6f) navVisible = true else if (available.y < -6f) navVisible = false
+                if (available.y > 6f) navVisible = true
+                else if (available.y < -6f && scrolled[0] > topSlop) navVisible = false
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                val before = scrolled[0]
+                // Content moving up (consumed.y < 0) means we moved away from the top.
+                scrolled[0] = (before - consumed.y).coerceAtLeast(0f)
+                if (available.y > 0f) scrolled[0] = 0f // nothing left to scroll down: we're at the top
+                if (scrolled[0] <= topSlop && (screen != Screen.Home || before > topSlop)) navVisible = true
                 return Offset.Zero
             }
         }
@@ -922,6 +975,7 @@ fun RecipeApp() {
                 onToggleBought = { toggleCartItemBought(it) },
                 onRemoveItem = { removeCartItem(it) },
                 onClearBought = { clearBoughtCartItems() },
+                onSetAllBought = { bought -> updateCart(cart.map { it.copy(bought = bought) }) },
                 onAddItem = { name -> updateCart(cart + CartItem(name = name, bought = false, recipeTitle = "Custom")) },
                 signedIn = accountEmail != null,
                 accountName = accountName,
@@ -949,6 +1003,7 @@ fun RecipeApp() {
                 activeKitchen = active,
                 onAddToCart = { addToCart(it) },
                 sharedKeys = sharedMap.keys,
+                communityKeys = communityKeys,
                 onShare = { shareRecipe(it) },
                 onUnshare = { r -> sharedMap[r.key]?.let { unshareById(it) } },
                 onDelete = { toggleSave(it) },

@@ -4,42 +4,56 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group android:scaleX="0.7" android:scaleY="0.7" android:pivotX="54" android:pivotY="54">
-        <!-- Leaves -->
-        <path
-            android:fillColor="#356859"
-            android:strokeColor="#1E1A17"
-            android:strokeWidth="3"
-            android:strokeLineJoin="round"
-            android:pathData="M54,32 C48,22 42,20 42,20 C42,20 48,30 50,34 Z" />
+    <group
+        android:scaleX="0.18" android:scaleY="0.18"
+        android:translateX="7.92" android:translateY="7.20">
+        <!-- dish -->
         <path
             android:fillColor="#BFE3CB"
             android:strokeColor="#1E1A17"
-            android:strokeWidth="3"
+            android:strokeWidth="14"
             android:strokeLineJoin="round"
-            android:pathData="M54,32 C54,18 54,12 54,12 C54,12 58,22 58,34 Z" />
+            android:strokeLineCap="round"
+            android:pathData="M138,322 L151,378 Q154,392 170,392 L342,392 Q358,392 361,378 L374,322 Z" />
+        <!-- dome -->
         <path
-            android:fillColor="#356859"
+            android:fillColor="#FFC83D"
             android:strokeColor="#1E1A17"
-            android:strokeWidth="3"
+            android:strokeWidth="14"
             android:strokeLineJoin="round"
-            android:pathData="M54,32 C60,22 66,20 66,20 C66,20 60,30 58,34 Z" />
-        <!-- Tomato Body -->
+            android:strokeLineCap="round"
+            android:pathData="M112,268 C128,218 195,188 256,188 C317,188 384,218 400,268 Z" />
+        <!-- rim -->
+        <path
+            android:fillColor="#FFC83D"
+            android:strokeColor="#1E1A17"
+            android:strokeWidth="14"
+            android:strokeLineJoin="round"
+            android:strokeLineCap="round"
+            android:pathData="M105,272 H407 A23,23 0 0 1 407,318 H105 A23,23 0 0 1 105,272 Z" />
+        <!-- leafL -->
+        <path
+            android:fillColor="#BFE3CB"
+            android:strokeColor="#1E1A17"
+            android:strokeWidth="14"
+            android:strokeLineJoin="round"
+            android:strokeLineCap="round"
+            android:pathData="M251,170 C228,172 214,156 211,128 C240,124 256,142 251,170 Z" />
+        <!-- leafR -->
+        <path
+            android:fillColor="#BFE3CB"
+            android:strokeColor="#1E1A17"
+            android:strokeWidth="14"
+            android:strokeLineJoin="round"
+            android:strokeLineCap="round"
+            android:pathData="M261,170 C284,172 298,156 301,128 C272,124 256,142 261,170 Z" />
+        <!-- berry -->
         <path
             android:fillColor="#D93A1C"
             android:strokeColor="#1E1A17"
-            android:strokeWidth="4"
+            android:strokeWidth="14"
             android:strokeLineJoin="round"
-            android:pathData="M54,34 C30,34 24,52 24,66 C24,84 38,92 54,92 C70,92 84,84 84,66 C84,52 78,34 54,34 Z" />
-        <!-- Highlight -->
-        <path
-            android:fillColor="#00000000"
-            android:strokeColor="#FFCDD2"
-            android:strokeWidth="4"
             android:strokeLineCap="round"
-            android:pathData="M36,52 C38,46 44,42 48,42" />
-        <path
-            android:fillColor="#FFCDD2"
-            android:pathData="M36,68 m-4,0 a4,4 0 1,1 8,0 a4,4 0 1,1 -8,0" />
+            android:pathData="M256,166 A25,25 0 1 1 256,216 A25,25 0 1 1 256,166 Z" />
     </group>
 </vector>

@@ -46,9 +46,12 @@ data class Cookbook(
     val name: String,
     val description: String = "",
     val recipeKeys: List<String> = emptyList(),
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** Saved from somebody else's community cookbook: can't be shared again. */
+    val fromCommunity: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
+        put("fromCommunity", fromCommunity)
         put("id", id)
         put("name", name)
         put("description", description)
@@ -64,7 +67,8 @@ data class Cookbook(
                 name = o.optString("name", "Untitled Cookbook"),
                 description = o.optString("description", ""),
                 recipeKeys = (0 until arr.length()).map { arr.getString(it) },
-                createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                fromCommunity = o.optBoolean("fromCommunity", false)
             )
         }
     }

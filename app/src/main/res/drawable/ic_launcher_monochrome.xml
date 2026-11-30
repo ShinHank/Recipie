@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.18" android:scaleY="0.18"
+        android:translateX="7.92" android:translateY="7.20">
+        <!-- dish -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#1E1A17"
+            android:strokeWidth="14"
+            android:strokeLineJoin="round"
+            android:strokeLineCap="round"
+            android:pathData="M138,322 L151,378 Q154,392 170,392 L342,392 Q358,392 361,378 L374,322 Z" />
+        <!-- dome -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#1E1A17"
+            android:strokeWidth="14"
+            android:strokeLineJoin="round"
+            android:strokeLineCap="round"
+            android:pathData="M112,268 C128,218 195,188 256,188 C317,188 384,218 400,268 Z" />
+        <!-- rim -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#1E1A17"
+            android:strokeWidth="14"
+            android:strokeLineJoin="round"
+            android:strokeLineCap="round"
+            android:pathData="M105,272 H407 A23,23 0 0 1 407,318 H105 A23,23 0 0 1 105,272 Z" />
+        <!-- leafL -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#1E1A17"
+            android:strokeWidth="14"
+            android:strokeLineJoin="round"
+            android:strokeLineCap="round"
+            android:pathData="M251,170 C228,172 214,156 211,128 C240,124 256,142 251,170 Z" />
+        <!-- leafR -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#1E1A17"
+            android:strokeWidth="14"
+            android:strokeLineJoin="round"
+            android:strokeLineCap="round"
+            android:pathData="M261,170 C284,172 298,156 301,128 C272,124 256,142 261,170 Z" />
+        <!-- berry -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#1E1A17"
+            android:strokeWidth="14"
+            android:strokeLineJoin="round"
+            android:strokeLineCap="round"
+            android:pathData="M256,166 A25,25 0 1 1 256,216 A25,25 0 1 1 256,166 Z" />
+    </group>
+</vector>
