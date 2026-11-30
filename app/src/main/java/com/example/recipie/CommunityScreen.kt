@@ -383,6 +383,7 @@ internal fun CommunityScreen(
                     onAddToCart = { onAddToCart(item.recipe) },
                     secondaryLabel = if (mine) "Unshare" else null,
                     onSecondary = { onUnshare(item) },
+                    halfWidthSingle = true,
                     byline = "${if (mine) "You" else item.authorName} · ${item.saves} ${if (item.saves == 1L) "save" else "saves"}"
                 )
             }
@@ -463,36 +464,38 @@ internal fun CommunityScreen(
                     Spacer(Modifier.height(12.dp))
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val pillShape = RoundedCornerShape(16.dp)
+                        val pillShape = RoundedCornerShape(20.dp)
                         if (mine) {
                             Box(
                                 Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
                                     .clip(pillShape)
                                     .border(1.5.dp, RpInk, pillShape)
                                     .clickable { onUnshareCookbook(cb) }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text("Unshare", color = RpInk, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("Unshare", color = RpInk, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                             }
-                            Spacer(Modifier.width(8.dp))
+                        } else {
+                            Spacer(Modifier.weight(1f))
                         }
                         Box(
                             Modifier
+                                .weight(1f)
+                                .height(40.dp)
                                 .clip(pillShape)
                                 .background(RpMustard)
                                 .border(1.5.dp, RpInk, pillShape)
                                 .clickable { openCookbookId = cb.id }
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text("Open", color = RpInk, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                            }
+                            Text("Open", color = RpInk, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                         }
                     }
                 }

@@ -223,6 +223,8 @@ internal fun RecipeCard(
     selected: Boolean = false,
     onToggleSelect: (() -> Unit)? = null,
     shared: Boolean = false,
+    /** A lone action button keeps the same width as in a two-button row (right half of the card). */
+    halfWidthSingle: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val accent = LocalTabAccent.current
@@ -398,12 +400,14 @@ internal fun RecipeCard(
         if (buttonCount > 0) {
             Spacer(Modifier.height(12.dp))
             val pillShape = RoundedCornerShape(20.dp)
-            val fill = buttonCount > 1
+            val half = buttonCount == 1 && halfWidthSingle
+            val fill = buttonCount > 1 || half
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = if (fill) Arrangement.spacedBy(8.dp) else Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (half) Spacer(Modifier.weight(1f))
                 val btnMod: Modifier = if (fill) Modifier.weight(1f) else Modifier
                 if (secondaryLabel != null) {
                     Box(
