@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="docs/assets/recipie-icon-idle.gif" width="100%" />
+<img src="docs/assets/recipie-icon-idle.gif" width="150" />
 
 <br />
 
-<img src="docs/assets/recipie-wordmark-idle-dark.gif" alt="recipie" width="100%" />
+<img src="docs/assets/recipie-wordmark-idle-dark.gif" alt="recipie" width="600" />
 
 ### *Open the fridge. Tell it what you've got. Dinner happens.*
 
