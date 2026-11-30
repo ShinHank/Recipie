@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -342,7 +343,10 @@ internal fun RecipeCard(
             Spacer(Modifier.height(4.dp))
             val availableColor = Color(0xFF2E7D32)
             val missingColor = Color(0xFFD32F2F)
-            val (availableList, missingList) = recipe.ingredients.partition { item ->
+            val blockedColor = Color(0xFF7A6F66)
+            val restrictions = LocalRestrictions.current
+            val (blockedList, usableList) = recipe.ingredients.partition { isRestricted(it, restrictions) }
+            val (availableList, missingList) = usableList.partition { item ->
                 isIngredientAvailable(item, userIngredients)
             }
             Column(
@@ -361,6 +365,15 @@ internal fun RecipeCard(
                 }
                 missingList.forEach {
                     Text("• $it", color = missingColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+                blockedList.forEach {
+                    Text(
+                        "• $it · not allowed",
+                        color = blockedColor,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        textDecoration = TextDecoration.LineThrough
+                    )
                 }
             }
             if (onAddToCart != null && missingList.isNotEmpty()) {

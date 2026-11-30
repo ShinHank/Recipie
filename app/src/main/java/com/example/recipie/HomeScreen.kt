@@ -359,7 +359,7 @@ internal fun HomeScreen(
                                     .clip(CircleShape)
                                     .clickable { showMenu = true }
                                     .semantics {
-                                        contentDescription = "Select all or unselect all"
+                                        contentDescription = "Edit, select all or unselect all"
                                         role = Role.Button
                                     },
                                 contentAlignment = Alignment.Center
@@ -369,6 +369,13 @@ internal fun HomeScreen(
                                     expanded = showMenu,
                                     onDismissRequest = { showMenu = false }
                                 ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Edit") },
+                                        onClick = {
+                                            editMode = true
+                                            showMenu = false
+                                        }
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("Select all") },
                                         onClick = {
@@ -386,29 +393,26 @@ internal fun HomeScreen(
                                 }
                             }
                         }
-                        Box(
-                            Modifier
-                                .height(40.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(if (editMode) RpInk else Color.Transparent)
-                                .border(1.5.dp, RpInk, RoundedCornerShape(20.dp))
-                                .clickable {
-                                    editMode = !editMode
-                                    if (!editMode) selectedForDelete = emptySet()
-                                }
-                                .semantics {
-                                    contentDescription = "Edit ingredients"
-                                    role = Role.Button
-                                }
-                                .padding(horizontal = 14.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                if (editMode) "Done" else "Edit",
-                                color = if (editMode) Color.White else RpInk,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
+                        if (editMode) {
+                            Box(
+                                Modifier
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(RpTomato)
+                                    .border(1.5.dp, RpInk, RoundedCornerShape(20.dp))
+                                    .clickable {
+                                        editMode = false
+                                        selectedForDelete = emptySet()
+                                    }
+                                    .semantics {
+                                        contentDescription = "Done editing ingredients"
+                                        role = Role.Button
+                                    }
+                                    .padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("Done", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                            }
                         }
                     }
                 }
@@ -592,7 +596,27 @@ internal fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            if (!editModeRestriction) {
+                            if (editModeRestriction) {
+                                Box(
+                                    Modifier
+                                        .height(40.dp)
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(RpTomato)
+                                        .border(1.5.dp, RpInk, RoundedCornerShape(20.dp))
+                                        .clickable {
+                                            editModeRestriction = false
+                                            selectedRestrictionsForDelete = emptySet()
+                                        }
+                                        .semantics {
+                                            contentDescription = "Done editing restrictions"
+                                            role = Role.Button
+                                        }
+                                        .padding(horizontal = 14.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("Done", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                }
+                            } else {
                                 Box(
                                     Modifier
                                         .size(40.dp)
@@ -616,7 +640,7 @@ internal fun HomeScreen(
                                         .clip(CircleShape)
                                         .clickable { showMenuRestriction = true }
                                         .semantics {
-                                            contentDescription = "Select all or unselect all restrictions"
+                                            contentDescription = "Edit, select all or unselect all restrictions"
                                             role = Role.Button
                                         },
                                     contentAlignment = Alignment.Center
@@ -626,6 +650,13 @@ internal fun HomeScreen(
                                         expanded = showMenuRestriction,
                                         onDismissRequest = { showMenuRestriction = false }
                                     ) {
+                                        DropdownMenuItem(
+                                            text = { Text("Edit") },
+                                            onClick = {
+                                                editModeRestriction = true
+                                                showMenuRestriction = false
+                                            }
+                                        )
                                         DropdownMenuItem(
                                             text = { Text("Select all") },
                                             onClick = {
@@ -642,30 +673,6 @@ internal fun HomeScreen(
                                         )
                                     }
                                 }
-                            }
-                            Box(
-                                Modifier
-                                    .height(40.dp)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(if (editModeRestriction) RpTomato else Color.Transparent)
-                                    .border(1.5.dp, RpInk, RoundedCornerShape(20.dp))
-                                    .clickable {
-                                        editModeRestriction = !editModeRestriction
-                                        if (!editModeRestriction) selectedRestrictionsForDelete = emptySet()
-                                    }
-                                    .semantics {
-                                        contentDescription = "Edit restrictions"
-                                        role = Role.Button
-                                    }
-                                    .padding(horizontal = 14.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    if (editModeRestriction) "Done" else "Edit",
-                                    color = if (editModeRestriction) Color.White else RpInk,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
                             }
                         }
                     }

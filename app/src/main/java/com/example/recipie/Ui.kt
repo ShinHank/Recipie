@@ -85,6 +85,9 @@ internal enum class NavTab(val label: String, val icon: LucideKind, val theme: C
  */
 internal val LocalTabAccent = androidx.compose.runtime.staticCompositionLocalOf { RpMustard }
 
+/** Names of the dietary restrictions currently switched on. Recipe cards flag matching ingredients as not allowed. */
+internal val LocalRestrictions = androidx.compose.runtime.compositionLocalOf<List<String>> { emptyList() }
+
 /** Bottom tab bar with the same chunky ink-outline look as the rest of the app. */
 @Composable
 internal fun BottomNavBar(

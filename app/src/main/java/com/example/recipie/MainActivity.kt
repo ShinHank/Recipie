@@ -453,7 +453,8 @@ fun RecipeApp() {
     }
 
     fun addToCart(recipe: Recipe) {
-        val missing = recipe.ingredients.filterNot { isIngredientAvailable(it, active) }
+        // Restricted ingredients are not allowed, so they are never "missing" and never go on the shopping list.
+        val missing = recipe.ingredients.filterNot { isIngredientAvailable(it, active) || isRestricted(it, activeRestrictions) }
         if (missing.isEmpty()) {
             toast("All ingredients for \"${recipe.title}\" are already available!")
             return
@@ -946,7 +947,8 @@ fun RecipeApp() {
     }
     CompositionLocalProvider(
         LocalOpenTutorial provides { showTutorial = true },
-        LocalTabAccent provides tabAccent
+        LocalTabAccent provides tabAccent,
+        LocalRestrictions provides activeRestrictions
     ) {
     if (showTutorial) TutorialDialog(
         current = when (screen) {
