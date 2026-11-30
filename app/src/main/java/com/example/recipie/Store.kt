@@ -87,6 +87,13 @@ class Store(context: Context) {
         prefs.edit().putStringSet("counted_saves", loadCountedSaves() + id).apply()
     }
 
+    /** Keys of saved recipes that came from somebody else's community post (these can't be re-shared). */
+    fun loadCommunityKeys(): Set<String> = prefs.getStringSet("community_keys", emptySet())?.toSet() ?: emptySet()
+
+    fun saveCommunityKeys(keys: Set<String>) {
+        prefs.edit().putStringSet("community_keys", keys).apply()
+    }
+
     fun loadMaxIngredients(): Int = prefs.getInt("max_ingredients", 6)
 
     fun saveMaxIngredients(max: Int) {
