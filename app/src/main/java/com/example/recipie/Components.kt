@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -223,6 +224,8 @@ internal fun RecipeCard(
     selected: Boolean = false,
     onToggleSelect: (() -> Unit)? = null,
     shared: Boolean = false,
+    /** A lone action button keeps the same width as in a two-button row (right half of the card). */
+    halfWidthSingle: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val accent = LocalTabAccent.current
@@ -340,7 +343,10 @@ internal fun RecipeCard(
             Spacer(Modifier.height(4.dp))
             val availableColor = Color(0xFF2E7D32)
             val missingColor = Color(0xFFD32F2F)
-            val (availableList, missingList) = recipe.ingredients.partition { item ->
+            val blockedColor = Color(0xFF7A6F66)
+            val restrictions = LocalRestrictions.current
+            val (blockedList, usableList) = recipe.ingredients.partition { isRestricted(it, restrictions) }
+            val (availableList, missingList) = usableList.partition { item ->
                 isIngredientAvailable(item, userIngredients)
             }
             Column(
@@ -359,6 +365,15 @@ internal fun RecipeCard(
                 }
                 missingList.forEach {
                     Text("• $it", color = missingColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+                blockedList.forEach {
+                    Text(
+                        "• $it · not allowed",
+                        color = blockedColor,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        textDecoration = TextDecoration.LineThrough
+                    )
                 }
             }
             if (onAddToCart != null && missingList.isNotEmpty()) {
@@ -398,12 +413,14 @@ internal fun RecipeCard(
         if (buttonCount > 0) {
             Spacer(Modifier.height(12.dp))
             val pillShape = RoundedCornerShape(20.dp)
-            val fill = buttonCount > 1
+            val half = buttonCount == 1 && halfWidthSingle
+            val fill = buttonCount > 1 || half
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = if (fill) Arrangement.spacedBy(8.dp) else Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (half) Spacer(Modifier.weight(1f))
                 val btnMod: Modifier = if (fill) Modifier.weight(1f) else Modifier
                 if (secondaryLabel != null) {
                     Box(
