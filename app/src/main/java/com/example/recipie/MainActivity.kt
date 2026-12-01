@@ -492,6 +492,13 @@ fun RecipeApp() {
         }
     }
 
+    fun setAllCartBought(bought: Boolean) {
+        val newlyBought = if (bought) cart.filter { !it.bought }.map { it.name } else emptyList()
+        updateCart(cart.map { it.copy(bought = bought) })
+        // Same as ticking items one by one: newly bought items go into the Home pantry.
+        newlyBought.forEach { addIngredients(it) }
+    }
+
     fun removeCartItem(item: CartItem) {
         updateCart(cart.filterNot { it.name == item.name && it.recipeTitle == item.recipeTitle })
     }
@@ -1019,7 +1026,7 @@ fun RecipeApp() {
                 onToggleBought = { toggleCartItemBought(it) },
                 onRemoveItem = { removeCartItem(it) },
                 onClearBought = { clearBoughtCartItems() },
-                onSetAllBought = { bought -> updateCart(cart.map { it.copy(bought = bought) }) },
+                onSetAllBought = { bought -> setAllCartBought(bought) },
                 onAddItem = { name -> updateCart(cart + CartItem(name = name, bought = false, recipeTitle = "Custom")) },
                 signedIn = accountEmail != null,
                 accountName = accountName,
