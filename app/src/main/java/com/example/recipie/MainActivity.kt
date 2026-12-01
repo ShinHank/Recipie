@@ -492,6 +492,13 @@ fun RecipeApp() {
         }
     }
 
+    fun setAllCartBought(bought: Boolean) {
+        val newlyBought = if (bought) cart.filter { !it.bought }.map { it.name } else emptyList()
+        updateCart(cart.map { it.copy(bought = bought) })
+        // Same as ticking items one by one: newly bought items go into the Home pantry.
+        newlyBought.forEach { addIngredients(it) }
+    }
+
     fun removeCartItem(item: CartItem) {
         updateCart(cart.filterNot { it.name == item.name && it.recipeTitle == item.recipeTitle })
     }
@@ -960,7 +967,7 @@ fun RecipeApp() {
     var showTutorial by remember { mutableStateOf(false) }
 
     val isTabScreen = screen in listOf(Screen.Home, Screen.Community, Screen.Saved, Screen.Cart) && !WindowInsets.isImeVisible
-    var navVisible by remember(screen) { mutableStateOf(screen != Screen.Home) }
+    var navVisible by remember(screen) { mutableStateOf(true) }
     val showNav = isTabScreen && navVisible
     val navProgress by androidx.compose.animation.core.animateFloatAsState(if (showNav) 1f else 0f, label = "nav")
     val navScrollConnection = remember(screen) {
@@ -977,7 +984,7 @@ fun RecipeApp() {
                 val before = scrolled[0]
                 scrolled[0] = (before - consumed.y).coerceAtLeast(0f)
                 if (available.y > 0f) scrolled[0] = 0f
-                if (scrolled[0] <= topSlop && (screen != Screen.Home || before > topSlop)) navVisible = true
+                if (scrolled[0] <= topSlop) navVisible = true
                 return Offset.Zero
             }
         }
@@ -1019,7 +1026,7 @@ fun RecipeApp() {
                 onToggleBought = { toggleCartItemBought(it) },
                 onRemoveItem = { removeCartItem(it) },
                 onClearBought = { clearBoughtCartItems() },
-                onSetAllBought = { bought -> updateCart(cart.map { it.copy(bought = bought) }) },
+                onSetAllBought = { bought -> setAllCartBought(bought) },
                 onAddItem = { name -> updateCart(cart + CartItem(name = name, bought = false, recipeTitle = "Custom")) },
                 signedIn = accountEmail != null,
                 accountName = accountName,
