@@ -967,7 +967,7 @@ fun RecipeApp() {
     var showTutorial by remember { mutableStateOf(false) }
 
     val isTabScreen = screen in listOf(Screen.Home, Screen.Community, Screen.Saved, Screen.Cart) && !WindowInsets.isImeVisible
-    var navVisible by remember(screen) { mutableStateOf(screen != Screen.Home) }
+    var navVisible by remember(screen) { mutableStateOf(true) }
     val showNav = isTabScreen && navVisible
     val navProgress by androidx.compose.animation.core.animateFloatAsState(if (showNav) 1f else 0f, label = "nav")
     val navScrollConnection = remember(screen) {
@@ -984,7 +984,7 @@ fun RecipeApp() {
                 val before = scrolled[0]
                 scrolled[0] = (before - consumed.y).coerceAtLeast(0f)
                 if (available.y > 0f) scrolled[0] = 0f
-                if (scrolled[0] <= topSlop && (screen != Screen.Home || before > topSlop)) navVisible = true
+                if (scrolled[0] <= topSlop) navVisible = true
                 return Offset.Zero
             }
         }
