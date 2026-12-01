@@ -71,7 +71,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
-/** The four bottom tabs. */
 internal enum class NavTab(val label: String, val icon: LucideKind, val theme: Color) {
     Home("Home", LucideKind.House, RpTomato),
     Community("Community", LucideKind.Users, RpMustard),
@@ -79,16 +78,10 @@ internal enum class NavTab(val label: String, val icon: LucideKind, val theme: C
     Cart("Cart", LucideKind.ShoppingCart, RpPeach)
 }
 
-/**
- * Accent colour for the current tab's interactive elements (selected chips, buttons, sliders).
- * Defaults to mustard, which is what Home uses, so Home keeps its original look.
- */
 internal val LocalTabAccent = androidx.compose.runtime.staticCompositionLocalOf { RpMustard }
 
-/** Names of the dietary restrictions currently switched on. Recipe cards flag matching ingredients as not allowed. */
 internal val LocalRestrictions = androidx.compose.runtime.compositionLocalOf<List<String>> { emptyList() }
 
-/** Bottom tab bar with the same chunky ink-outline look as the rest of the app. */
 @Composable
 internal fun BottomNavBar(
     selected: NavTab,
@@ -109,7 +102,6 @@ internal fun BottomNavBar(
         ) {
             NavTab.values().forEach { tab ->
                 val isSel = tab == selected
-                // Home's selected square is tomato, so its icon and label go white to stay readable.
                 val onSel = if (tab == NavTab.Home) Color.White else RpInk
                 val shape = RoundedCornerShape(18.dp)
                 val badge = badges[tab] ?: 0
@@ -167,7 +159,6 @@ internal fun BottomNavBar(
     }
 }
 
-/** Round profile button. Shows the user's initial once signed in, a person icon otherwise. */
 @Composable
 internal fun ProfileButton(signedIn: Boolean, name: String?, onClick: () -> Unit) {
     Box(
@@ -192,10 +183,6 @@ internal fun ProfileButton(signedIn: Boolean, name: String?, onClick: () -> Unit
     }
 }
 
-/**
- * Colourful page header shared by the Community, Saved and Cart tabs: recipie wordmark + profile button on top,
- * big title and subtitle.
- */
 @Composable
 internal fun TabHero(
     title: String,
@@ -245,7 +232,6 @@ internal fun TabHero(
     }
 }
 
-/** A real-looking search bar: magnifier icon, placeholder, and a clear (x) button once something is typed. */
 @Composable
 internal fun SearchBar(
     value: String,
@@ -304,7 +290,6 @@ internal fun SearchBar(
     }
 }
 
-/** Small round icon button used in hero headers and toolbars. */
 @Composable
 internal fun IconPill(
     icon: LucideKind,
@@ -328,7 +313,6 @@ internal fun IconPill(
     ) { LucideIcon(icon, RpInk, 20.dp) }
 }
 
-/** Chunky slider: outlined track, mustard fill, tomato thumb. Integer steps between [min] and [max]. */
 @Composable
 internal fun RpSlider(value: Int, min: Int, max: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
@@ -393,7 +377,6 @@ internal fun RpSlider(value: Int, min: Int, max: Int, onChange: (Int) -> Unit, m
     }
 }
 
-/** "Remove X?" confirmation shown after a long-press on a custom chip. */
 @Composable
 internal fun ConfirmRemoveDialog(title: String, text: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
@@ -407,20 +390,16 @@ internal fun ConfirmRemoveDialog(title: String, text: String, onConfirm: () -> U
     )
 }
 
-/** Look shared by every AlertDialog so none of them pick up system (dynamic) colours. */
 internal val RpDialogContainer = RpCream
 internal val RpDialogShape = RoundedCornerShape(24.dp)
 
-/** Small muted hint line, e.g. "Tap to toggle · hold to delete". */
 @Composable
 internal fun HintText(text: String) {
     Text(text, color = RpMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
 }
 
-/** Pastel palette cycled through chips so the filter/option screens aren't all grey outlines. */
 internal val ChipPalette = listOf(RpMustard, RpMint, RpPeach)
 
-/** Tile colour by cooking time: quick = mint, medium = mustard, long = peach, unknown = neutral. */
 internal fun minutesColor(minutes: Int?): Color = when {
     minutes == null -> RpOff
     minutes <= 15 -> RpMint
@@ -428,10 +407,8 @@ internal fun minutesColor(minutes: Int?): Color = when {
     else -> RpPeach
 }
 
-/** Opens the "how it works" tutorial from any header. Provided once in RecipeApp. */
 internal val LocalOpenTutorial = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> { {} }
 
-/** One hidden gesture: a coloured verb badge, where it works, and what it does. */
 private data class GestureTip(val verb: String, val tab: NavTab?, val where: String, val what: String) {
     val badge: Color get() = tab?.theme ?: RpOff
 }
@@ -510,7 +487,6 @@ private fun GuideHeading(text: String, sub: String? = null) {
 
 @Composable
 internal fun TutorialDialog(current: NavTab, onDismiss: () -> Unit) {
-    // Everything is tagged with the tab it belongs to: it takes that tab's colour and the current tab's tips come first.
     fun rank(t: NavTab?) = when {
         t == current -> 0
         t == null -> 1
@@ -550,7 +526,6 @@ internal fun TutorialDialog(current: NavTab, onDismiss: () -> Unit) {
                 .background(RpCream)
                 .border(2.dp, RpInk, cardShape)
         ) {
-            // Header
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -574,7 +549,6 @@ internal fun TutorialDialog(current: NavTab, onDismiss: () -> Unit) {
                 }
                 IconPill(LucideKind.X, "Close", onDismiss)
             }
-            // Body
             Column(
                 Modifier
                     .weight(1f, fill = false)
@@ -591,7 +565,6 @@ internal fun TutorialDialog(current: NavTab, onDismiss: () -> Unit) {
                 guides.forEach { (title, tab, body) -> GuideCard(title, tab?.theme ?: RpOff, body) }
                 Spacer(Modifier.height(6.dp))
             }
-            // Footer
             Box(Modifier.fillMaxWidth().height(1.5.dp).background(RpInk.copy(alpha = 0.15f)))
             Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
                 CookbookActionButton("Got it", RpInk, Color.White, onDismiss, Modifier.fillMaxWidth())
@@ -600,12 +573,6 @@ internal fun TutorialDialog(current: NavTab, onDismiss: () -> Unit) {
     }
 }
 
-/**
- * Full-screen cookbook layout: coloured header (title, meta, actions) over a scrolling body.
- *
- * The header collapses to a compact bar as soon as the list is scrolled, and only grows back to full size
- * once the list is back at the very top (collapsing-toolbar behaviour driven by nested scroll).
- */
 @Composable
 internal fun CookbookScaffold(
     title: String,
@@ -621,12 +588,10 @@ internal fun CookbookScaffold(
         onDismissRequest = onClose,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        // How many px of the expandable header block are currently hidden (0 = fully expanded).
         var collapsePx by remember { mutableStateOf(0f) }
         var fullPx by remember { mutableStateOf(0f) }
         val connection = remember {
             object : NestedScrollConnection {
-                // Scrolling the list up: shrink the header first, then let the list move.
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                     if (available.y >= 0f) return Offset.Zero
                     val next = (collapsePx - available.y).coerceIn(0f, fullPx)
@@ -635,7 +600,6 @@ internal fun CookbookScaffold(
                     return Offset(0f, -used)
                 }
 
-                // Scrolling the list down: the header only grows once the list has nothing left to scroll (top).
                 override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                     if (available.y <= 0f) return Offset.Zero
                     val next = (collapsePx - available.y).coerceIn(0f, fullPx)
@@ -674,7 +638,6 @@ internal fun CookbookScaffold(
                             .border(2.dp, RpInk, tile),
                         contentAlignment = Alignment.Center
                     ) { LucideIcon(LucideKind.BookOpen, RpInk, 24.dp) }
-                    // Compact title fades in as the header shrinks.
                     Text(
                         title,
                         color = RpInk,
@@ -694,7 +657,6 @@ internal fun CookbookScaffold(
                     }
                     IconPill(LucideKind.X, "Close", onClose)
                 }
-                // Expandable part: big title, description, meta and actions.
                 Box(
                     Modifier
                         .clipToBounds()

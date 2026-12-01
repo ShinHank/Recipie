@@ -42,6 +42,7 @@ internal fun ResultsScreen(
     isLoading: Boolean,
     error: String?,
     dishName: String?,
+    offline: Boolean = false,
     onMore: () -> Unit,
     onToggleSave: (Recipe) -> Unit,
     onAddToCart: (Recipe) -> Unit,
@@ -68,7 +69,7 @@ internal fun ResultsScreen(
             loadingStep = 0
         }
     }
-    val currentLoadingText = loadingMessages[loadingStep]
+    val currentLoadingText = if (offline) "Waiting for connection..." else loadingMessages[loadingStep]
 
     Column(
         Modifier

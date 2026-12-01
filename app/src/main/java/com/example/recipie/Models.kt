@@ -9,7 +9,6 @@ val BASE_CUISINES = listOf(
     "Any", "Chinese", "Japanese", "Italian", "Korean", "Thai",
     "Indian", "Mexican", "French", "Mediterranean", "American"
 )
-/** Real cuisines the AI may assign to a specific dish when none of the user's own cuisines fits. */
 val KNOWN_CUISINES = listOf(
     "Chinese", "Japanese", "Korean", "Thai", "Vietnamese", "Filipino", "Indonesian", "Malaysian", "Singaporean",
     "Indian", "Pakistani", "Bangladeshi", "Sri Lankan", "Nepalese", "Burmese", "Cambodian", "Taiwanese",
@@ -20,10 +19,8 @@ val KNOWN_CUISINES = listOf(
     "Mediterranean", "Middle Eastern", "Georgian", "Uzbek", "Mongolian", "Hawaiian"
 )
 
-/** Recipes returned by ONE API request. The free tier counts requests, so bigger batches = more recipes per day. */
 const val RECIPES_PER_REQUEST = 2
 
-/** Each prompt gets a different angle, so results differ without needing to see each other. */
 val RECIPE_ANGLES = listOf(
     "a quick weeknight meal",
     "a comforting classic",
@@ -37,17 +34,14 @@ val RECIPE_ANGLES = listOf(
     "a bold, flavour-packed dish"
 )
 
-/** An ingredient in the permanent pantry. [on] = currently switched on for recipe generation. */
 data class PantryItem(val name: String, val on: Boolean = true)
 
-/** A user-created cookbook (playlist of recipes). */
 data class Cookbook(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
     val description: String = "",
     val recipeKeys: List<String> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
-    /** Saved from somebody else's community cookbook: can't be shared again. */
     val fromCommunity: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -74,7 +68,6 @@ data class Cookbook(
     }
 }
 
-/** A cookbook shared to the community feed. */
 data class SharedCookbook(
     val id: String,
     val name: String,
@@ -94,7 +87,6 @@ data class Recipe(
     val steps: List<String>,
     val cuisine: String = "Any"
 ) {
-    /** Two recipes count as the same saved recipe if title + cuisine match. */
     val key: String get() = "${title.trim().lowercase(Locale.ROOT)}|${cuisine.lowercase(Locale.ROOT)}"
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -133,10 +125,8 @@ val TASTE_OPTIONS = listOf(
 
 val DIFFICULTY_OPTIONS = listOf("Any", "Easy", "Medium", "Hard")
 
-/** A dietary restriction / allergen. [on] = currently active (forbidden from recipe generation). */
 data class DietaryItem(val name: String, val on: Boolean = true)
 
-/** An item in the Shopping Cart / Shopping List. */
 data class CartItem(val name: String, val bought: Boolean = false, val recipeTitle: String = "")
 
 fun cleanIngredientName(raw: String): String {
@@ -164,7 +154,6 @@ private val CART_FILLER_WORDS = setOf(
     "sliced", "grated", "crushed", "peeled", "cooked", "raw", "extra", "good", "quality", "of"
 )
 
-/** Short shopping-list name: "2 tbsp finely chopped fresh ginger, peeled (optional)" -> "Ginger". */
 fun simpleCartName(raw: String): String {
     var text = raw.trim()
     text = text.replace(Regex("\\(.*?\\)"), " ")

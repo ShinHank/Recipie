@@ -64,7 +64,7 @@ internal fun CommunityScreen(
     onBack: () -> Unit
 ) {
     val tileColors = listOf(RpMustard, RpMint, RpPeach)
-    var activeTab by remember { mutableStateOf(0) } // 0 = Shared Recipes, 1 = Shared Cookbooks
+    var activeTab by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
     var cuisineFilter by remember { mutableStateOf<String?>(null) }
     var difficulty by remember { mutableStateOf<String?>(null) }
@@ -124,7 +124,6 @@ internal fun CommunityScreen(
         )
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 24.dp)) {
 
-        // Tab switcher
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -165,7 +164,6 @@ internal fun CommunityScreen(
 
         Spacer(Modifier.height(16.dp))
 
-        // Search bar, with the filter button on its own row underneath
         SearchBar(
             value = query,
             onValueChange = { query = it },
@@ -308,7 +306,6 @@ internal fun CommunityScreen(
 
         Spacer(Modifier.height(12.dp))
 
-        // Sort: segmented control
         run {
             val segShape = RoundedCornerShape(20.dp)
             Row(
@@ -345,7 +342,6 @@ internal fun CommunityScreen(
         Spacer(Modifier.height(12.dp))
 
         if (activeTab == 0) {
-            // ---- SHARED RECIPES
             when {
                 isLoading && items.isEmpty() -> Row(
                     Modifier.fillMaxWidth().padding(top = 24.dp),
@@ -388,7 +384,6 @@ internal fun CommunityScreen(
                 )
             }
         } else {
-            // ---- SHARED COOKBOOKS
             when {
                 isLoading && sharedCookbooks.isEmpty() -> Row(
                     Modifier.fillMaxWidth().padding(top = 24.dp),
@@ -501,7 +496,6 @@ internal fun CommunityScreen(
                 }
             }
 
-            // Detail view, same layout as a cookbook in Saved.
             sharedCookbooks.firstOrNull { it.id == openCookbookId }?.let { cb ->
                 CommunityCookbookDetailModal(
                     cookbook = cb,
@@ -523,13 +517,11 @@ internal fun CommunityScreen(
     }
 }
 
-/** True when the user already has a cookbook with this name and the same recipes. */
 private fun isCookbookSaved(cb: SharedCookbook, mine: List<Cookbook>): Boolean {
     val keys = cb.recipes.map { it.key }.toSet()
     return mine.any { it.name == cb.name && it.recipeKeys.toSet() == keys }
 }
 
-/** Opened community cookbook: full-screen, read-only, with a Save action. */
 @Composable
 private fun CommunityCookbookDetailModal(
     cookbook: SharedCookbook,
@@ -585,7 +577,6 @@ private fun CommunityCookbookDetailModal(
     }
 }
 
-/** A labelled on/off row used in the filter panel. */
 @Composable
 private fun FilterToggleRow(label: String, on: Boolean, onToggle: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)

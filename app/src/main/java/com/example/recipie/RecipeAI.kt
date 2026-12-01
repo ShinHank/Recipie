@@ -2,6 +2,7 @@ package com.example.recipie
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.GenerativeBackend
@@ -13,31 +14,23 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/**
- * Everything that talks to Gemini lives here. It goes through Firebase AI Logic (Gemini Developer API
- * backend), so there is NO API key in the app: the key lives in your Firebase project and the app is
- * authenticated with google-services.json + Firebase App Check.
- *  - ONE request returns every recipe of a batch (the free tier counts requests, not recipes).
- *  - Failures are classified, so the UI can say something useful instead of showing raw API text.
- *  - Per-minute limits are waited out once; per-day limits are never retried (it would only waste quota).
- */
 object RecipeAi {
-    /** The one model used for every request. */
     private const val MODEL = "gemini-3.1-flash-lite"
 
     private const val MAX_ATTEMPTS = 2
     private const val MAX_AUTO_WAIT_MS = 30_000L
+
+    private const val REQUEST_TIMEOUT_MS = 60_000L
+    private const val MAX_NETWORK_RETRIES = 2
 
     enum class Kind { DAILY_QUOTA, RATE_LIMITED, API_KEY, NETWORK, OVERLOADED, BAD_RESPONSE, OTHER }
 
     class AiException(
         val kind: Kind,
         message: String,
-        /** RATE_LIMITED: how long to wait. DAILY_QUOTA: how long until it resets. */
         val retryAfterMs: Long = 0
     ) : Exception(message)
 
-    /** One request -> up to [angles].size recipes. Throws [AiException]. */
     suspend fun generate(
         ingredients: List<String>,
         cuisine: String,
@@ -53,10 +46,6 @@ object RecipeAi {
         return generateWithRetry(MODEL, prompt, angles.size, cuisine, restrictions)
     }
 
-    /**
-     * One recipe for a specific dish the user named. Ignores the pantry entirely and may use any
-     * ingredient the dish really needs. Dietary restrictions still apply. Throws [AiException].
-     */
     suspend fun generateDish(
         dish: String,
         avoidTitles: List<String>,
@@ -84,7 +73,6 @@ object RecipeAi {
             If the input is not a real food or dish, return {"recipes":[]}.
             JSON only: {"recipes":[{"title":"string","time":"string","difficulty":"Easy|Medium|Hard","cuisine":"string","ingredients":["string"],"steps":["string"]}]}
         """.trimIndent()
-        // A full dish with every ingredient needs more room than a short pantry recipe.
         return generateWithRetry(MODEL, prompt, 1, "Any", restrictions, tokenUnits = 3, dishCuisines = cuisines)
     }
 
@@ -98,22 +86,35 @@ object RecipeAi {
         dishCuisines: List<String>? = null
     ): List<Recipe> {
         var attempt = 0
+        var networkRetries = 0
         while (true) {
             attempt++
+            val dropsBefore = NetworkMonitor.dropCount
             try {
                 val text = post(model, prompt, tokenUnits)
-                // Safety net: drop any recipe that still lists a restricted ingredient.
                 val safe = parse(text, cuisine, dishCuisines).filterNot { r -> r.ingredients.any { isRestricted(it, restrictions) } }
                 if (safe.isEmpty()) throw AiException(Kind.BAD_RESPONSE, "Recipes contained restricted ingredients")
                 return safe
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val failure = e as? AiException ?: classify(e)
+                var failure = e as? AiException ?: classify(e)
+                if (failure.kind == Kind.OTHER || failure.kind == Kind.OVERLOADED) delay(700)
+                val connectionDropped = !NetworkMonitor.isOnline() || NetworkMonitor.dropCount != dropsBefore
+                if (connectionDropped && failure.kind != Kind.DAILY_QUOTA && failure.kind != Kind.RATE_LIMITED) {
+                    failure = AiException(Kind.NETWORK, failure.message.orEmpty())
+                }
+                if (failure.kind == Kind.NETWORK) {
+                    if (!NetworkMonitor.isOnline() || networkRetries >= MAX_NETWORK_RETRIES) throw failure
+                    networkRetries++
+                    delay(1_500)
+                    attempt--
+                    continue
+                }
                 val canRetry = attempt < MAX_ATTEMPTS && when (failure.kind) {
                     Kind.RATE_LIMITED -> failure.retryAfterMs <= MAX_AUTO_WAIT_MS
-                    Kind.NETWORK, Kind.BAD_RESPONSE, Kind.OVERLOADED -> true
-                    else -> false // daily quota, bad key, other: retrying cannot help
+                    Kind.BAD_RESPONSE, Kind.OVERLOADED -> true
+                    else -> false
                 }
                 if (!canRetry) throw failure
                 delay(if (failure.kind == Kind.RATE_LIMITED) failure.retryAfterMs + 500 else 1_500)
@@ -121,18 +122,17 @@ object RecipeAi {
         }
     }
 
-    /** Calls Gemini through Firebase AI Logic. Returns the model's text. */
     private suspend fun post(model: String, prompt: String, count: Int): String {
         val generativeModel = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
             modelName = model,
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
-                // ~300 tokens per short recipe, plus headroom. Hard cap keeps usage predictable.
                 maxOutputTokens = 350 * count + 150
                 temperature = 0.9f
             }
         )
-        val text = generativeModel.generateContent(prompt).text
+        val text = withTimeoutOrNull(REQUEST_TIMEOUT_MS) { generativeModel.generateContent(prompt).text }
+            ?: throw AiException(Kind.NETWORK, "Request timed out")
         if (text.isNullOrBlank()) throw AiException(Kind.BAD_RESPONSE, "Empty response")
         return text
     }
@@ -176,10 +176,6 @@ object RecipeAi {
         """.trimIndent()
     }
 
-    /**
- * Maps the AI's cuisine to one that really exists: the user's own cuisines first, then a built-in list of
- * real cuisines. Anything else (invented or misspelled) becomes "Any", so the filters stay clean.
- */
 internal fun resolveCuisine(raw: String, available: List<String>): String {
     val name = raw.trim().removeSuffix(" cuisine").removeSuffix(" Cuisine").trim()
     if (name.isEmpty() || name.equals("any", true)) return "Any"
@@ -211,18 +207,15 @@ private fun parse(text: String, cuisine: String, dishCuisines: List<String>? = n
         return recipes
     }
 
-    /** Sorts an HTTP/network exception into a [Kind]. */
     private fun classify(e: Exception): AiException {
         val msg = e.message.orEmpty()
         val lower = msg.lowercase(Locale.ROOT)
-        // The Firebase SDK reports HTTP status in the message, e.g. "Server error: 429" / "403".
         val code = Regex("\\b(4\\d\\d|5\\d\\d)\\b").find(msg)?.value?.toIntOrNull() ?: 0
         val retryMs = parseRetryDelayMs(msg)
         return when {
             code == 429 || "quota" in lower || "resource_exhausted" in lower -> {
                 val daily = "per day" in lower || "perday" in lower || retryMs > 5 * 60_000L
                 if (daily) {
-                    // Google reports the exact wait; fall back to 1 hour if it's missing.
                     AiException(Kind.DAILY_QUOTA, msg, if (retryMs > 0) retryMs else 3_600_000L)
                 } else {
                     AiException(Kind.RATE_LIMITED, msg, if (retryMs > 0) retryMs else 15_000L)
@@ -231,13 +224,29 @@ private fun parse(text: String, cuisine: String, dishCuisines: List<String>? = n
             code == 401 || code == 403 || "api key" in lower || "api_key" in lower ||
                 "app check" in lower || "permission" in lower ->
                 AiException(Kind.API_KEY, msg)
-            e is IOException -> AiException(Kind.NETWORK, "${e.javaClass.simpleName}: $msg")
+            isNetworkFailure(e) -> AiException(Kind.NETWORK, "${e.javaClass.simpleName}: $msg")
             code in 500..599 -> AiException(Kind.OVERLOADED, "Google server error $code: $msg")
             else -> AiException(Kind.OTHER, msg)
         }
     }
 
-    /** Reads "Please retry in 8h40m32.73s" style hints. Returns 0 if none. */
+    // Firebase wraps the real network error in a generic "Something unexpected happened" exception,
+    // so look through the whole cause chain instead of only the top-level exception.
+    private fun isNetworkFailure(e: Throwable): Boolean {
+        var t: Throwable? = e
+        var depth = 0
+        while (t != null && depth++ < 8) {
+            if (t is IOException || t is java.util.concurrent.TimeoutException) return true
+            val m = t.message.orEmpty().lowercase(Locale.ROOT)
+            if ("unable to resolve host" in m || "failed to connect" in m || "unexpected end of stream" in m ||
+                "software caused connection abort" in m || "network is unreachable" in m || "timeout" in m ||
+                "something unexpected happened" in m
+            ) return true
+            t = t.cause
+        }
+        return false
+    }
+
     private fun parseRetryDelayMs(msg: String): Long {
         val m = Regex("retry in ((?:\\d+(?:\\.\\d+)?[hms])+)", RegexOption.IGNORE_CASE).find(msg) ?: return 0
         var total = 0.0
@@ -252,7 +261,6 @@ private fun parse(text: String, cuisine: String, dishCuisines: List<String>? = n
         return total.toLong()
     }
 
-    /** Short, human message for the UI. */
     fun userMessage(e: AiException): String = when (e.kind) {
         Kind.DAILY_QUOTA ->
             "Free daily AI limit reached. It resets around ${clock(System.currentTimeMillis() + e.retryAfterMs)}. " +
@@ -260,7 +268,7 @@ private fun parse(text: String, cuisine: String, dishCuisines: List<String>? = n
         Kind.RATE_LIMITED -> "Too many requests too fast. Wait ${(e.retryAfterMs / 1000).coerceAtLeast(5)}s and try again."
         Kind.API_KEY -> "Firebase rejected the request. Check google-services.json, that Firebase AI Logic is enabled, and App Check (add the debug token in debug builds)."
         Kind.OVERLOADED -> "Google's AI is busy right now. Wait a minute and try again."
-        Kind.NETWORK -> "Couldn't reach the AI (${e.message?.take(140)}). Try again."
+        Kind.NETWORK -> "No connection."
         Kind.BAD_RESPONSE -> "The AI gave an unreadable answer. Try again."
         Kind.OTHER -> e.message?.take(120) ?: "Could not generate recipes."
     }

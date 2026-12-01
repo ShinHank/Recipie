@@ -76,7 +76,6 @@ internal fun CartScreen(
             onProfile = onOpenAccount
         )
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 24.dp)) {
-            // Add item: same input style as the rest of the app
             val barShape = RoundedCornerShape(22.dp)
             Row(
                 Modifier
@@ -143,7 +142,6 @@ internal fun CartScreen(
                     )
                 }
             } else {
-                // Select all: ticks every item as bought; when everything is ticked it unticks them all.
                 val allBought = boughtCount == cart.size
                 Row(
                     Modifier

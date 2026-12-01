@@ -39,6 +39,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.text.font.FontWeight
@@ -57,7 +58,6 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import com.google.firebase.Firebase
 
-/** Daily-quota block is remembered under this id. Bump it to reset a stored block after switching Firebase projects. */
 private const val AI_BLOCK_ID = 1
 
 private enum class Screen { Home, Results, Saved, Cart, Community, Account }
@@ -83,6 +83,8 @@ fun RecipeApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { Store(context) }
+    remember { NetworkMonitor.start(context) }
+    val online by NetworkMonitor.online.collectAsState()
     var input by remember { mutableStateOf("") }
     var pantry by remember { mutableStateOf(store.loadPantry()) }
     val lastBatch = remember { store.loadLastBatch() }
@@ -94,6 +96,9 @@ fun RecipeApp() {
     var isLoading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
+    var retryRequest by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var resumeOnReconnect by remember { mutableStateOf(false) }
+    var autoResumes by remember { mutableStateOf(0) }
     var cuisine by remember { mutableStateOf("Any") }
     var dishName by remember { mutableStateOf<String?>(null) }
     var customCuisines by remember { mutableStateOf(store.loadCustomCuisines()) }
@@ -110,22 +115,21 @@ fun RecipeApp() {
     val active = pantry.filter { it.on }.map { it.name }
     val activeRestrictions = dietaryRestrictions.filter { it.on }.map { it.name }
 
-    // ---- Community (Firestore)
     var community by remember { mutableStateOf<List<SharedRecipe>>(emptyList()) }
     var sharedCookbooks by remember { mutableStateOf<List<SharedCookbook>>(emptyList()) }
     var communityLoading by remember { mutableStateOf(false) }
     var communityError by remember { mutableStateOf<String?>(null) }
     var communitySort by remember { mutableStateOf(CommunityRepo.Sort.NEWEST) }
     var communityJob by remember { mutableStateOf<Job?>(null) }
+    var communityRetryPending by remember { mutableStateOf(false) }
+    var communityAutoRetries by remember { mutableStateOf(0) }
     var myUid by remember { mutableStateOf<String?>(null) }
     var sharedMap by remember { mutableStateOf(store.loadShared()) }
-    // Saved recipes that were copied from other people's community posts: never shareable again.
     var communityKeys by remember { mutableStateOf(store.loadCommunityKeys()) }
     var authorName by remember { mutableStateOf(store.loadAuthorName()) }
     var pendingShare by remember { mutableStateOf<Recipe?>(null) }
     var nameInput by remember { mutableStateOf("") }
 
-    // ---- Account (email + password)
     var accountEmail by remember { mutableStateOf(CommunityRepo.email()) }
     var accountName by remember { mutableStateOf(CommunityRepo.username()) }
     var authBusy by remember { mutableStateOf(false) }
@@ -156,10 +160,13 @@ fun RecipeApp() {
 
     fun toast(msg: String) = android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
 
-    fun loadCommunity(sort: CommunityRepo.Sort = communitySort) {
+    fun loadCommunity(sort: CommunityRepo.Sort = communitySort, auto: Boolean = false) {
         communityJob?.cancel()
+        if (!auto) communityAutoRetries = 0
+        communityRetryPending = false
         communityLoading = true
         communityError = null
+        val dropsBefore = NetworkMonitor.dropCount
         communityJob = scope.launch {
             try {
                 myUid = CommunityRepo.uid()
@@ -168,14 +175,18 @@ fun RecipeApp() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                communityError = CommunityRepo.message(e)
+                if (CommunityRepo.isNetworkError(e) || NetworkMonitor.dropCount != dropsBefore) {
+                    communityError = "No connection. It will reload by itself when you're back online."
+                    communityRetryPending = true
+                } else {
+                    communityError = CommunityRepo.message(e)
+                }
             } finally {
                 communityLoading = false
             }
         }
     }
 
-    /** Bottom-tab navigation: each tab sits directly on top of Home so Back always returns Home. */
     fun openTab(tab: NavTab) {
         val target = when (tab) {
             NavTab.Home -> Screen.Home
@@ -207,7 +218,6 @@ fun RecipeApp() {
     fun publish(recipe: Recipe, name: String) {
         scope.launch {
             try {
-                // Never publish a recipe that somebody else already has in the community.
                 val uid = CommunityRepo.uid()
                 val live = runCatching { CommunityRepo.fetch(CommunityRepo.Sort.NEWEST) }.getOrDefault(community)
                 if (live.any { it.recipe.key == recipe.key && it.authorId != uid }) {
@@ -453,7 +463,6 @@ fun RecipeApp() {
     }
 
     fun addToCart(recipe: Recipe) {
-        // Restricted ingredients are not allowed, so they are never "missing" and never go on the shopping list.
         val missing = recipe.ingredients.filterNot { isIngredientAvailable(it, active) || isRestricted(it, activeRestrictions) }
         if (missing.isEmpty()) {
             toast("All ingredients for \"${recipe.title}\" are already available!")
@@ -625,7 +634,6 @@ fun RecipeApp() {
                 syncMine()
                 afterSignIn("Signed in with Google")
             } catch (e: GoogleSignInCancelled) {
-                // user closed the picker
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -727,7 +735,6 @@ fun RecipeApp() {
     }
 
     fun editSaved(old: Recipe, new: Recipe) {
-        // If the edit made it identical (by key) to a different saved recipe, that other one is replaced.
         saved = saved.mapNotNull { r ->
             when {
                 r.key == old.key -> new
@@ -749,7 +756,6 @@ fun RecipeApp() {
         val wasSaved = saved.any { it.key == item.recipe.key }
         toggleSave(item.recipe)
         if (!wasSaved && item.authorId != myUid) updateCommunityKeys(communityKeys + item.recipe.key)
-        // Count a save once per device per recipe, never for your own recipe.
         if (!wasSaved && item.authorId != myUid && item.id !in store.loadCountedSaves()) {
             store.addCountedSave(item.id)
             community = community.map { if (it.id == item.id) it.copy(saves = it.saves + 1) else it }
@@ -757,8 +763,18 @@ fun RecipeApp() {
         }
     }
 
+    LaunchedEffect(communityRetryPending, screen) {
+        if (!communityRetryPending || screen != Screen.Community) return@LaunchedEffect
+        if (communityAutoRetries >= 5) {
+            communityRetryPending = false
+            return@LaunchedEffect
+        }
+        if (!NetworkMonitor.isOnline()) NetworkMonitor.awaitOnline(Long.MAX_VALUE) else kotlinx.coroutines.delay(3_000)
+        communityAutoRetries++
+        loadCommunity(auto = true)
+    }
+
     LaunchedEffect(Unit) {
-        // Signed-in users get their "shared" marks back from the server (also after a reinstall).
         if (CommunityRepo.email() != null) {
             runCatching {
                 val mine = CommunityRepo.fetchMine()
@@ -787,6 +803,8 @@ fun RecipeApp() {
                     "Saved recipes still work."
             return
         }
+        retryRequest = { cookDish(dish, more) }
+        resumeOnReconnect = false
         job?.cancel()
         isLoading = true
         error = null
@@ -799,6 +817,7 @@ fun RecipeApp() {
                 val batch = RecipeAi.generateDish(name, avoidTitles, activeRestrictions, (BASE_CUISINES + customCuisines).filter { it != "Any" })
                 recipes = recipes + batch.filter { r -> recipes.none { it.key == r.key } }
                 lastSig = sig
+                autoResumes = 0
                 store.saveLastBatch(sig, recipes)
             } catch (e: CancellationException) {
                 throw e
@@ -807,6 +826,7 @@ fun RecipeApp() {
                     blockedUntil = System.currentTimeMillis() + e.retryAfterMs
                     store.saveBlockedUntil(blockedUntil, AI_BLOCK_ID)
                 }
+                if (e.kind == RecipeAi.Kind.NETWORK) resumeOnReconnect = true
                 error = if (e.kind == RecipeAi.Kind.BAD_RESPONSE) "Couldn't make a recipe for \"$name\". Check the spelling or try another dish."
                 else RecipeAi.userMessage(e)
             } catch (e: Exception) {
@@ -832,19 +852,19 @@ fun RecipeApp() {
         val sig = (chosenIngredients.sortedBy { it.lowercase(Locale.ROOT) }.joinToString(",") + "|" + chosenCuisine + "|" + maxIngredients + "|" + difficulty + "|" + (maxMinutes ?: 0) + "|" + tastesSig + "|" + restrSig)
             .lowercase(Locale.ROOT)
 
-        // Same ingredients + cuisine as the batch we already have: show it, spend no request.
         if (!more && recipes.isNotEmpty() && sig == lastSig) {
             error = null
             navigateTo(Screen.Results)
             return
         }
-        // Known to be over the daily limit: don't send requests that are certain to fail.
         if (blockedUntil > System.currentTimeMillis()) {
             error = "Free daily AI limit reached. It resets around ${RecipeAi.clock(blockedUntil)}. " +
                     "Saved recipes still work."
             return
         }
 
+        retryRequest = { generate(more) }
+        resumeOnReconnect = false
         job?.cancel()
         isLoading = true
         error = null
@@ -858,6 +878,7 @@ fun RecipeApp() {
                 val batch = RecipeAi.generate(chosenIngredients, chosenCuisine, angles, avoidTitles, maxIngredients, selectedTastes, difficulty, activeRestrictions, maxMinutes)
                 recipes = recipes + batch.filter { r -> recipes.none { it.key == r.key } }
                 lastSig = sig
+                autoResumes = 0
                 store.saveLastBatch(sig, recipes)
             } catch (e: CancellationException) {
                 throw e
@@ -866,6 +887,7 @@ fun RecipeApp() {
                     blockedUntil = System.currentTimeMillis() + e.retryAfterMs
                     store.saveBlockedUntil(blockedUntil, AI_BLOCK_ID)
                 }
+                if (e.kind == RecipeAi.Kind.NETWORK) resumeOnReconnect = true
                 error = RecipeAi.userMessage(e)
             } catch (e: Exception) {
                 error = e.message?.take(120) ?: "Could not generate recipes."
@@ -873,6 +895,30 @@ fun RecipeApp() {
                 isLoading = false
             }
         }
+    }
+
+    LaunchedEffect(online) {
+        if (!online) {
+            autoResumes = 0
+            if (screen == Screen.Results && (isLoading || (error != null && recipes.isEmpty()))) resumeOnReconnect = true
+        }
+    }
+
+    // Retries the last recipe request once the connection (wifi or cellular) is back.
+    LaunchedEffect(resumeOnReconnect, screen) {
+        if (!resumeOnReconnect || screen != Screen.Results) return@LaunchedEffect
+        if (autoResumes >= 5) {
+            resumeOnReconnect = false
+            return@LaunchedEffect
+        }
+        while (true) {
+            while (!NetworkMonitor.isOnline()) kotlinx.coroutines.delay(1_000)
+            kotlinx.coroutines.delay(1_500)
+            if (NetworkMonitor.isOnline()) break
+        }
+        resumeOnReconnect = false
+        autoResumes++
+        retryRequest?.invoke()
     }
 
     BackHandler(enabled = screenStack.size > 1) {
@@ -914,12 +960,10 @@ fun RecipeApp() {
     var showTutorial by remember { mutableStateOf(false) }
 
     val isTabScreen = screen in listOf(Screen.Home, Screen.Community, Screen.Saved, Screen.Cart) && !WindowInsets.isImeVisible
-    // The bottom bar slides away while scrolling down and back in while scrolling up (Home starts with it hidden).
     var navVisible by remember(screen) { mutableStateOf(screen != Screen.Home) }
     val showNav = isTabScreen && navVisible
     val navProgress by androidx.compose.animation.core.animateFloatAsState(if (showNav) 1f else 0f, label = "nav")
     val navScrollConnection = remember(screen) {
-        // Approximate distance scrolled from the top of the current screen (px). At the very top the bar always shows.
         val scrolled = floatArrayOf(0f)
         val topSlop = 8f
         object : NestedScrollConnection {
@@ -931,15 +975,13 @@ fun RecipeApp() {
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 val before = scrolled[0]
-                // Content moving up (consumed.y < 0) means we moved away from the top.
                 scrolled[0] = (before - consumed.y).coerceAtLeast(0f)
-                if (available.y > 0f) scrolled[0] = 0f // nothing left to scroll down: we're at the top
+                if (available.y > 0f) scrolled[0] = 0f
                 if (scrolled[0] <= topSlop && (screen != Screen.Home || before > topSlop)) navVisible = true
                 return Offset.Zero
             }
         }
     }
-    // Each tab (except Home, which keeps its original look) colours its controls with its own theme colour.
     val tabAccent = when (screen) {
         Screen.Saved -> RpMint
         Screen.Cart -> RpPeach
@@ -990,6 +1032,7 @@ fun RecipeApp() {
                 saved = saved,
                 cartCount = cart.count { !it.bought },
                 isLoading = isLoading,
+                offline = !online,
                 error = error,
                 dishName = dishName,
                 onMore = { dishName?.let { cookDish(it, more = true) } ?: generate(more = true) },
@@ -1108,7 +1151,6 @@ fun RecipeApp() {
         }
         }
         if (isTabScreen) {
-            // The bar's height shrinks with navProgress, so everything above it (including Home's Find bar) glides with it.
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -1132,7 +1174,6 @@ fun RecipeApp() {
                 onSelect = { openTab(it) }
             )
             }
-            // Keeps the system navigation area reserved so nothing jumps when the bar hides.
             Spacer(
                 Modifier
                     .fillMaxWidth()
