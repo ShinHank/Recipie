@@ -41,7 +41,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Full-screen editor for a saved recipe: title, time, difficulty, cuisine, ingredients and steps. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RecipeEditor(
@@ -62,7 +61,7 @@ internal fun RecipeEditor(
         Modifier
             .fillMaxSize()
             .background(RpCream)
-            .pointerInput(Unit) { detectTapGestures { } } // keep touches from reaching the list underneath
+            .pointerInput(Unit) { detectTapGestures { } }
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
             .navigationBarsPadding()

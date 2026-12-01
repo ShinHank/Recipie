@@ -24,7 +24,6 @@ import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** A recipe somebody published to the community feed. */
 data class SharedRecipe(
     val id: String,
     val recipe: Recipe,
@@ -35,13 +34,6 @@ data class SharedRecipe(
     val minutes: Int?
 )
 
-/**
- * Community feed on Cloud Firestore. Users are signed in anonymously (no account screen needed), so
- * Firestore rules can tell "my recipe" from "somebody else's".
- *
- * Collection `shared_recipes`, one document per shared recipe. The query only sorts on one field, so no
- * composite index is needed; the filters (cuisine, difficulty, time, search...) run on the device.
- */
 object CommunityRepo {
     private const val COLLECTION = "shared_recipes"
     private const val FETCH_LIMIT = 200L
@@ -51,16 +43,13 @@ object CommunityRepo {
     private val db get() = Firebase.firestore
     private val auth get() = Firebase.auth
 
-    /** Current user id, signing in anonymously the first time. */
     suspend fun uid(): String {
         auth.currentUser?.uid?.let { return it }
         return auth.signInAnonymously().await().user?.uid ?: error("Sign-in failed")
     }
 
-    /** Email of the signed-in account, or null when browsing anonymously / signed out. */
     fun email(): String? = auth.currentUser?.takeIf { !it.isAnonymous }?.email
 
-    /** Username of the signed-in account (Firebase display name), or null if none is set yet. */
     fun username(): String? = auth.currentUser?.takeIf { !it.isAnonymous }?.displayName?.ifBlank { null }
 
     suspend fun setUsername(name: String) {
@@ -68,7 +57,6 @@ object CommunityRepo {
         user.updateProfile(userProfileChangeRequest { displayName = name.trim().take(30) }).await()
     }
 
-    /** Signs in with a Google ID token. Keeps an anonymous session's data by linking when possible. */
     suspend fun signInWithGoogle(idToken: String, googleName: String?) {
         val cred = GoogleAuthProvider.getCredential(idToken, null)
         val user = auth.currentUser
@@ -76,7 +64,6 @@ object CommunityRepo {
             try {
                 user.linkWithCredential(cred).await()
             } catch (e: FirebaseAuthUserCollisionException) {
-                // This Google account already exists: just sign into it.
                 auth.signInWithCredential(cred).await()
             }
         } else {
@@ -89,7 +76,6 @@ object CommunityRepo {
         auth.signInWithEmailAndPassword(email.trim(), password).await()
     }
 
-    /** Creates an account. If the user is browsing anonymously, the account is attached to it so nothing is lost. */
     suspend fun register(email: String, password: String, username: String) {
         val user = auth.currentUser
         if (user != null && user.isAnonymous) {
@@ -106,10 +92,8 @@ object CommunityRepo {
 
     fun signOut() = auth.signOut()
 
-    /** Publishes [recipe]. Returns the document id (needed later to unshare). */
     suspend fun publish(recipe: Recipe, authorName: String): String {
         val uid = uid()
-        // Stable id: sharing the same recipe twice from one user can't create duplicates.
         val id = UUID.nameUUIDFromBytes("$uid|${recipe.key}".toByteArray()).toString()
         val data = hashMapOf<String, Any?>(
             "title" to recipe.title.trim().take(120),
@@ -141,7 +125,6 @@ object CommunityRepo {
         return snap.documents.mapNotNull { parse(it) }
     }
 
-    /** Recipes shared by the signed-in account (one equality filter, so no index needed). */
     suspend fun fetchMine(): List<SharedRecipe> {
         val uid = uid()
         return db.collection(COLLECTION).whereEqualTo("authorId", uid).get().await()
@@ -173,12 +156,10 @@ object CommunityRepo {
         )
     }
 
-    /** +1 to the public "saves" counter. Rules only allow exactly this change from non-owners. */
     suspend fun registerSave(id: String) {
         db.collection(COLLECTION).document(id).update("saves", FieldValue.increment(1)).await()
     }
 
-    /** Publishes a cookbook with its recipes to the community. */
     suspend fun publishCookbook(cookbook: Cookbook, recipes: List<Recipe>, authorName: String): String {
         val uid = uid()
         val id = UUID.nameUUIDFromBytes("$uid|cb|${cookbook.id}".toByteArray()).toString()
@@ -233,7 +214,12 @@ object CommunityRepo {
         db.collection("shared_cookbooks").document(id).update("saves", FieldValue.increment(1)).await()
     }
 
-    /** Short message for the UI. */
+    fun isNetworkError(e: Throwable): Boolean =
+        e is FirebaseNetworkException ||
+            e is java.io.IOException ||
+            (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.UNAVAILABLE) ||
+            !NetworkMonitor.isOnline()
+
     fun message(e: Throwable): String = when {
         e is androidx.credentials.exceptions.NoCredentialException ->
             "No Google account found on this device. Add one in Android settings."

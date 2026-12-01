@@ -247,7 +247,6 @@ internal fun HomeScreen(
                 )
             }
 
-            // The input bar overlaps the bottom edge of the hero block.
             Box(
                 Modifier
                     .padding(horizontal = 20.dp)
@@ -311,7 +310,6 @@ internal fun HomeScreen(
             }
 
             Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp)) {
-                // ---- IN YOUR KITCHEN: permanent pantry with on/off toggles
                 val activeCount = pantry.count { item -> item.on }
                 Row(
                     Modifier.fillMaxWidth(),
@@ -528,7 +526,6 @@ internal fun HomeScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         if (showCheck) {
-                                            // Same slot in edit mode (empty unless selected) so chips never reflow.
                                             if (editMode && !isSelectedForDelete) {
                                                 Spacer(Modifier.size(15.dp))
                                             } else {
@@ -548,7 +545,6 @@ internal fun HomeScreen(
                             }
                         }
                         if (editMode) {
-                            // Always present in edit mode (greyed until something is selected) so nothing jumps.
                             Spacer(Modifier.height(14.dp))
                             Box(
                                 Modifier
@@ -574,7 +570,6 @@ internal fun HomeScreen(
                     }
                 }
 
-                // ---- DIETARY RESTRICTIONS
                 Spacer(Modifier.height(26.dp))
                 Row(
                     Modifier.fillMaxWidth(),
@@ -790,7 +785,6 @@ internal fun HomeScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         if (editModeRestriction) {
-                                            // Same slot in edit mode so chips never reflow.
                                             if (isSelectedForDelete) LucideIcon(LucideKind.Check, Color.White, 14.dp)
                                             else Spacer(Modifier.size(14.dp))
                                         } else if (item.on) {
@@ -827,7 +821,6 @@ internal fun HomeScreen(
                     }
                 }
 
-                // ---- CUISINE (3-column grid)
                 Spacer(Modifier.height(26.dp))
                 SectionLabel("CUISINE")
                 Spacer(Modifier.height(12.dp))
@@ -858,7 +851,6 @@ internal fun HomeScreen(
                                     .background(bg)
                                     .border(if (selected) 3.5.dp else 1.5.dp, borderCol, RoundedCornerShape(22.dp))
                                     .then(
-                                        // Only your own cuisines can be removed; the built-in ones never can.
                                         if (isCustom) Modifier.holdToActivate(700L, item) {
                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                             pendingRemoveCuisine = item
@@ -921,7 +913,6 @@ internal fun HomeScreen(
                     }
                 }
 
-                // ---- COOKING DIFFICULTY
                 Spacer(Modifier.height(26.dp))
                 SectionLabel("COOKING DIFFICULTY")
                 Spacer(Modifier.height(12.dp))
@@ -961,7 +952,6 @@ internal fun HomeScreen(
                     }
                 }
 
-                // ---- COOKING TIME (same options as the Community filter)
                 Spacer(Modifier.height(26.dp))
                 SectionLabel("COOKING TIME")
                 Spacer(Modifier.height(12.dp))
@@ -998,7 +988,6 @@ internal fun HomeScreen(
                     }
                 }
 
-                // ---- TASTE PREFERENCE (Sweet, Salty, Sour, Bitter, Umami, Spicy)
                 Spacer(Modifier.height(26.dp))
                 SectionLabel("TASTE PREFERENCE")
                 Spacer(Modifier.height(12.dp))
@@ -1076,7 +1065,6 @@ internal fun HomeScreen(
                     }
                 }
 
-                // ---- MAX INGREDIENTS
                 Spacer(Modifier.height(26.dp))
                 SectionLabel("MAX INGREDIENTS")
                 Spacer(Modifier.height(12.dp))

@@ -78,7 +78,6 @@ internal fun SavedScreen(
     onBack: () -> Unit
 ) {
     var editing by remember { mutableStateOf<Recipe?>(null) }
-    // Hold a recipe to start picking several; a bar then offers "Add to cookbook" for all of them.
     var picked by remember { mutableStateOf(setOf<String>()) }
     var showMultiAdd by remember { mutableStateOf(false) }
     val pickedRecipes = saved.filter { it.key in picked }
@@ -172,7 +171,6 @@ private enum class CookbookSort(val label: String) {
     RECENT("Newest"), AZ("A–Z"), MOST("Most recipes")
 }
 
-/** Sort button shown next to Filter / New cookbook. */
 @Composable
 private fun SortButton(label: String, active: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
@@ -219,7 +217,7 @@ private fun SavedList(
     onBack: () -> Unit
 ) {
     val tileColors = listOf(RpMustard, RpMint, RpPeach)
-    var activeTab by remember { mutableStateOf(0) } // 0 = Recipes, 1 = Cookbooks
+    var activeTab by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
     var cuisineFilter by remember { mutableStateOf<String?>(null) }
     var difficultyFilter by remember { mutableStateOf<String?>(null) }
@@ -231,7 +229,6 @@ private fun SavedList(
     var showSort by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Recipe?>(null) }
 
-    // Cookbook dialog states
     var showCreateCookbookDialog by remember { mutableStateOf(false) }
     var selectedCookbookId by remember { mutableStateOf<String?>(null) }
 
@@ -254,7 +251,6 @@ private fun SavedList(
         )
     }
 
-    // Modal dialog to create a new Cookbook
     if (showCreateCookbookDialog) {
         CreateCookbookModal(
             savedRecipes = saved,
@@ -266,7 +262,6 @@ private fun SavedList(
         )
     }
 
-    // Modal view to view a Cookbook in detail
     cookbooks.firstOrNull { it.id == selectedCookbookId }?.let { activeCb ->
         val cbRecipes = saved.filter { it.key in activeCb.recipeKeys }
         CookbookDetailModal(
@@ -342,7 +337,6 @@ private fun SavedList(
         )
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = if (picked.isNotEmpty()) 100.dp else 24.dp)) {
 
-        // Main Tab Switcher: Recipes vs Cookbooks
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -384,7 +378,6 @@ private fun SavedList(
         Spacer(Modifier.height(16.dp))
 
         if (activeTab == 0) {
-            // ---- RECIPES TAB (search + filter laid out like Community)
             SearchBar(
                 value = query,
                 onValueChange = { query = it },
@@ -544,7 +537,6 @@ private fun SavedList(
                             selectionMode = picked.isNotEmpty(),
                             selected = recipe.key in picked,
                             onToggleSelect = { onTogglePicked(recipe.key) },
-                            // Recipes copied from the community can't be shared again.
                             secondaryLabel = when {
                                 recipe.key in communityKeys -> null
                                 recipe.key in sharedKeys -> "Unshare"
@@ -563,7 +555,6 @@ private fun SavedList(
                 }
             }
         } else {
-            // ---- COOKBOOKS TAB (Playlist view)
             SearchBar(
                 value = query,
                 onValueChange = { query = it },
@@ -692,7 +683,6 @@ private fun SavedList(
     }
 }
 
-/** Modal dialog to add the selected recipes to any Cookbook (or to a new one). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddToCookbookModal(
@@ -718,7 +708,6 @@ private fun AddToCookbookModal(
                 .background(RpCream)
                 .border(2.dp, RpInk, cardShape)
         ) {
-            // Header: mint, like the Saved tab
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -858,7 +847,6 @@ private fun AddToCookbookModal(
     }
 }
 
-/** Modal dialog to create a new Cookbook with an optional initial selection of saved recipes. */
 @Composable
 private fun CreateCookbookModal(
     savedRecipes: List<Recipe>,
@@ -917,7 +905,6 @@ private fun CreateCookbookModal(
     )
 }
 
-/** Full-screen view of one cookbook: edit its recipes, share it or delete it. */
 @Composable
 private fun CookbookDetailModal(
     cookbook: Cookbook,
@@ -1031,10 +1018,6 @@ private fun CookbookDetailModal(
     }
 }
 
-/**
- * One selectable recipe in a "pick recipes" list. Every row has the same layout whatever the title length:
- * round check marker on the left, title (wrapping up to 2 lines) in the middle, so nothing gets pushed out.
- */
 @Composable
 private fun RecipePickRow(title: String, selected: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
@@ -1074,7 +1057,6 @@ private fun RecipePickRow(title: String, selected: Boolean, onClick: () -> Unit)
     }
 }
 
-/** Slide a row left to reveal a Delete button behind it. Slide back (or tap the row's area again) to close. */
 @Composable
 private fun SwipeToDelete(onDelete: () -> Unit, content: @Composable (Modifier) -> Unit) {
     val revealPx = with(LocalDensity.current) { 92.dp.toPx() }

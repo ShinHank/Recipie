@@ -71,7 +71,6 @@ internal fun CuisineChip(
     selectedColor: Color = RpGreen
 ) {
     val shape = RoundedCornerShape(22.dp)
-    // White text only reads on the default green; the pastel header colours need ink.
     val onSelected = if (selectedColor == RpGreen) Color.White else RpInk
     Row(
         Modifier
@@ -224,7 +223,6 @@ internal fun RecipeCard(
     selected: Boolean = false,
     onToggleSelect: (() -> Unit)? = null,
     shared: Boolean = false,
-    /** A lone action button keeps the same width as in a two-button row (right half of the card). */
     halfWidthSingle: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -504,7 +502,6 @@ internal fun AuthField(value: String, onChange: (String) -> Unit, placeholder: S
 }
 
 
-/** Fires [onHold] once if a finger stays down (without moving or lifting) for [millis]. Doesn't block taps or scrolling. */
 internal fun Modifier.holdToActivate(millis: Long, key: Any? = null, onHold: () -> Unit): Modifier = pointerInput(millis, key) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -519,7 +516,6 @@ internal fun Modifier.holdToActivate(millis: Long, key: Any? = null, onHold: () 
         }
         if (released == null) {
             onHold()
-            // Swallow the rest of this touch so lifting the finger doesn't also expand the card.
             do {
                 val ev = awaitPointerEvent(PointerEventPass.Initial)
                 ev.changes.forEach { it.consume() }
